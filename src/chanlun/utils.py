@@ -4,7 +4,6 @@ import hmac
 import json
 import time
 import urllib.parse
-from typing import Union
 
 import lark_oapi as lark
 import requests
@@ -67,7 +66,7 @@ def config_get_feishu_keys(market):
 
 
 # 旧版的API接口已经下架，不能新增了，后续使用 飞书的 消息接口
-def send_dd_msg(market: str, msg: Union[str, dict]):
+def send_dd_msg(market: str, msg: str | dict):
     """
     发送钉钉消息
     https://open.dingtalk.com/document/robots/custom-robot-access
@@ -86,7 +85,7 @@ def send_dd_msg(market: str, msg: Union[str, dict]):
         timestamp = str(round(time.time() * 1000))
         secret = dd_info["secret"]
         secret_enc = secret.encode("utf-8")
-        string_to_sign = "{}\n{}".format(timestamp, secret)
+        string_to_sign = f"{timestamp}\n{secret}"
         string_to_sign_enc = string_to_sign.encode("utf-8")
         hmac_code = hmac.new(
             secret_enc, string_to_sign_enc, digestmod=hashlib.sha256
@@ -111,7 +110,7 @@ def send_dd_msg(market: str, msg: Union[str, dict]):
     return True
 
 
-def send_fs_msg(market, title, contents: Union[str, list]):
+def send_fs_msg(market, title, contents: str | list):
     """
     发送飞书消息
     """

@@ -8,7 +8,7 @@ import math
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from multiprocessing import get_context
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any
 
 import numpy as np
 from dtaidistance import dtw_ndim
@@ -27,15 +27,14 @@ class XGFeatures:
     选股特征
     """
 
-    bi_features: List[Tuple[float, int]]
-    xd_features: List[Tuple[float, int]]
-    k_features: List[Tuple[float, float]]
-    bi_mmds: List[str]
-    bi_bcs: List[str]
+    bi_features: list[tuple[float, int]]
+    xd_features: list[tuple[float, int]]
+    k_features: list[tuple[float, float]]
+    bi_mmds: list[str]
+    bi_bcs: list[str]
 
 
 class XuanguBySame:
-
     def __init__(
         self,
         market: str,
@@ -59,10 +58,10 @@ class XuanguBySame:
         target_code: str,
         frequency: str,
         target_end_datetime: datetime.datetime,
-        find_codes: List[str],
+        find_codes: list[str],
         cl_config: dict,
         run_type: str = "process",
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         # 获取目标代码的k线，并计算缠论数据
         target_klines = get_exchange(Market(self.market)).klines(target_code, frequency)
         if target_end_datetime:
@@ -141,7 +140,7 @@ class XuanguBySame:
             self.logger.error(f"{code} 处理异常：{e}")
             return None
 
-    def extract_cd_features(self, cd: ICL) -> Union[XGFeatures, None]:
+    def extract_cd_features(self, cd: ICL) -> XGFeatures | None:
         if (
             len(cd.get_src_klines()) < self.k_num
             or len(cd.get_bis()) < self.bi_num
@@ -189,7 +188,7 @@ class XuanguBySame:
         )
         return xg_features
 
-    def normalize_segment(self, segment: List[Tuple[float, int]]) -> np.array:
+    def normalize_segment(self, segment: list[tuple[float, int]]) -> np.array:
         """
         标准化处理线段数据
         :param segment: 线段数据列表，每个元素是(价格, k线数量)的元组
@@ -212,7 +211,7 @@ class XuanguBySame:
         return normalized
 
     def calculate_similarity(
-        self, segment1: List[Tuple[float, int]], segment2: List[Tuple[float, int]]
+        self, segment1: list[tuple[float, int]], segment2: list[tuple[float, int]]
     ) -> float:
         """
         计算两个线段的相似度得分 (0-1之间，1表示完全相同)
@@ -233,7 +232,7 @@ class XuanguBySame:
 
         return max(0, min(1, similarity))  # 确保在0-1范围内
 
-    def calculate_angles(self, segment: List[Tuple[float, int]]) -> List[float]:
+    def calculate_angles(self, segment: list[tuple[float, int]]) -> list[float]:
         """
         计算线段中每相邻两点间的角度
         :param segment: 线段数据列表，每个元素是(价格, k线数量)的元组
@@ -256,7 +255,7 @@ class XuanguBySame:
 
         return angles
 
-    def angle_similarity(self, angles1: List[float], angles2: List[float]) -> float:
+    def angle_similarity(self, angles1: list[float], angles2: list[float]) -> float:
         """
         计算两个角度序列的相似度
         :param angles1: 第一个角度序列
@@ -289,8 +288,8 @@ class XuanguBySame:
 
     def calculate_kline_similarity(
         self,
-        target: List[Tuple[float, float]],
-        compare: List[Tuple[float, float]],
+        target: list[tuple[float, float]],
+        compare: list[tuple[float, float]],
     ):
         """
         计算两个K线序列的相似度
@@ -367,7 +366,6 @@ class XuanguBySame:
 
 
 if __name__ == "__main__":
-
     xgs = XuanguBySame("a")
     cl_config = query_cl_chart_config("a", "SH.000001")
 

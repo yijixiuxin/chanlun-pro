@@ -229,8 +229,7 @@ def run_tasks(client_id: int):
     def orders(code, type, amount):
         """
         使用市价单下单。先获取当前持仓，计算目标仓位，再下市价单；
-        持续检查持仓，达到目标仓位即视为交易成功返回；否则取消原订单重新下单，
-        直到达到目标仓位。
+        等待成交，未全部成交则撤单并确认结束后重新下单补足，直到达到目标仓位。
         """
         contract = get_contract_by_code(code)
         ib = get_ib()
@@ -238,6 +237,7 @@ def run_tasks(client_id: int):
         pos_tol = 1e-6
         max_attempts = 20
         order_timeout = 10
+        cancel_timeout = 10
         wait_position = 5
 
         def _current_position():
@@ -246,6 +246,16 @@ def run_tasks(client_id: int):
 
         def _reached(_pos, _tgt):
             return abs(_pos - _tgt) <= pos_tol
+
+        def _is_local_cancel(_trade):
+            # 10349: Order TIF was set to DAY based on order preset
+            # ib_insync 会把该提示当成错误，仅在本地把订单标记为 Cancelled，
+            # 但订单在 IB 端仍然有效并会在之后成交，不能按已撤单处理。
+            return (
+                _trade.orderStatus.status in ("Cancelled", "ApiCancelled")
+                and len(_trade.log) > 0
+                and _trade.log[-1].errorCode == 10349
+            )
 
         # 先获取当前持仓，计算出目标仓位
         tgt_position = _current_position()
@@ -258,6 +268,8 @@ def run_tasks(client_id: int):
         filled_price = 0.0
 
         for _attempt in range(max_attempts):
+            if _attempt > 0:
+                ib.sleep(1)
             # 已达到目标仓位
             if _reached(_current_position(), tgt_position):
                 break
@@ -265,22 +277,33 @@ def run_tasks(client_id: int):
             # 剩余需要成交的数量与方向
             remain = tgt_position - _current_position()
             action = "BUY" if remain > 0 else "SELL"
-            req_order = ib_insync.MarketOrder(action, abs(remain))
+            # 显式指定 TIF/EXTENDED HOURS/TRANSMIT，避免 IB 按账户订单预设修改订单
+            # 并返回 10349（该提示会被 ib_insync 误判为下单失败）
+            req_order = ib_insync.MarketOrder(
+                action,
+                abs(remain),
+                tif="DAY",
+                outsideRth=False,
+                transmit=True,
+            )
             trade = ib.placeOrder(contract, req_order)
 
-            # 持续检查持仓，直到订单完成、达到目标仓位或超时
+            # 等待订单结束（成交/撤单）或超时；以订单状态为准记录成交，
+            # 避免持仓先于订单状态更新时把已成交订单误判为未成交
             t_start = time.time()
-            while (
-                not trade.isDone()
-                and not _reached(_current_position(), tgt_position)
-                and time.time() - t_start < order_timeout
-            ):
+            while time.time() - t_start < order_timeout:
+                if trade.isDone() and not _is_local_cancel(trade):
+                    break
                 ib.sleep(1)
 
-            # 超时未完成则撤单，等待其结束
-            if not trade.isDone():
+            # 超时未完成或订单被 ib_insync 误标记取消，则撤单并等待撤单确认
+            if not trade.isDone() or _is_local_cancel(trade):
                 ib.cancelOrder(trade.order)
-                while not trade.isDone():
+                t_cancel = time.time()
+                while (
+                    (not trade.isDone() or _is_local_cancel(trade))
+                    and time.time() - t_cancel < cancel_timeout
+                ):
                     ib.sleep(1)
 
             # 记录本次订单的成交情况
@@ -288,7 +311,11 @@ def run_tasks(client_id: int):
             filled_qty += _filled
             filled_price += trade.orderStatus.avgFillPrice * _filled
 
-            # 订单未全部成交，撤单并重新下单补足剩余数量
+            # 无法确认订单已在 IB 端结束，停止后续下单，避免重复成交
+            if not trade.isDone() or _is_local_cancel(trade):
+                break
+
+            # 订单未全部成交，重新下单补足剩余数量
             if abs(remain) - _filled > pos_tol:
                 continue
 

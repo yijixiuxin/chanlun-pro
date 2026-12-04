@@ -6,7 +6,6 @@ import os
 import pathlib
 import time
 import traceback
-from typing import List
 
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import (
@@ -78,7 +77,7 @@ def monitoring_code(
     ex = get_exchange(Market(market))
 
     klines = {f: ex.klines(code, f) for f in frequencys}
-    cl_datas: List[ICL] = web_batch_get_cl_datas(market, code, klines, cl_config)
+    cl_datas: list[ICL] = web_batch_get_cl_datas(market, code, klines, cl_config)
 
     jh_cl_msgs = []  # 这里保存缠论触发的机会信息
     jh_idx_msgs = []  # 这里保存指标触发的机会信息
@@ -370,8 +369,8 @@ def kchart_to_png(market: str, title: str, cd: ICL, cl_config: dict) -> str:
         + "_"
         + cd.get_frequency()
     )
-    cl_config["to_file"] = f"{str(png_path)}/{file_name}_{int(time.time())}.html"
-    png_file = f"{str(png_path)}/{file_name}_{int(time.time())}.png"
+    cl_config["to_file"] = f"{png_path!s}/{file_name}_{int(time.time())}.html"
+    png_file = f"{png_path!s}/{file_name}_{int(time.time())}.png"
 
     try:
         # 渲染并保存图片
@@ -412,6 +411,7 @@ def kchart_to_png(market: str, title: str, cd: ICL, cl_config: dict) -> str:
             )
             # 发起请求
             response: CreateImageResponse = client.im.v1.image.create(request)
+            # print("打印返回的数据：", response)
         return response.data.image_key
     except Exception as e:
         print(f"{title} 生成并上传图片异常：{e}")

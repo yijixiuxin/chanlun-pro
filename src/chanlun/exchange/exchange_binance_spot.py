@@ -1,5 +1,4 @@
 import datetime
-from typing import Dict, List, Union
 
 import ccxt
 import pandas as pd
@@ -73,7 +72,7 @@ class ExchangeBinanceSpot(Exchange):
         """
         return True
 
-    def stock_info(self, code: str) -> Union[Dict, None]:
+    def stock_info(self, code: str) -> dict | None:
         """
         数字货币全部返回 code 值
         """
@@ -90,10 +89,17 @@ class ExchangeBinanceSpot(Exchange):
             return self.g_all_stocks
 
         markets = self.exchange.load_markets(reload=True)
-        __all_stocks = []
+        all_stocks = []
         for _, s in markets.items():
+            if ":" in _:
+                continue
             if s["active"] and s["quote"] == "USDT":
-                __all_stocks.append(
+                if s["base"] in ["币安人生"]:
+                    continue
+                # 如果 base 有中文，过滤掉
+                if any("\u4e00" <= char <= "\u9fff" for char in s["base"]):
+                    continue
+                all_stocks.append(
                     {
                         "code": s["base"] + "/" + s["quote"],
                         "name": s["base"] + "/" + s["quote"],
@@ -102,7 +108,7 @@ class ExchangeBinanceSpot(Exchange):
                         ),
                     }
                 )
-        self.g_all_stocks = __all_stocks
+        self.g_all_stocks = all_stocks
         return self.g_all_stocks
 
     @retry(
@@ -117,7 +123,7 @@ class ExchangeBinanceSpot(Exchange):
         start_date: str = None,
         end_date: str = None,
         args=None,
-    ) -> Union[pd.DataFrame, None]:
+    ) -> pd.DataFrame | None:
         """
         返回 k 线数据
         优先从数据库中获取，在进行 api 请求，合并数据，并更新数据库，之后返回k线行情
@@ -163,7 +169,7 @@ class ExchangeBinanceSpot(Exchange):
         frequency: str,
         start_date: str = None,
         args=None,
-    ) -> Union[pd.DataFrame, None]:
+    ) -> pd.DataFrame | None:
         """
         增量 API 接口请求行情数据
 
@@ -201,7 +207,7 @@ class ExchangeBinanceSpot(Exchange):
             "2m": "1m",
             "1m": "1m",
         }
-        if frequency not in frequency_map.keys():
+        if frequency not in frequency_map:
             raise Exception(f"不支持的周期: {frequency}")
 
         # 转换时间戳
@@ -302,7 +308,7 @@ class ExchangeBinanceSpot(Exchange):
         start_date: str = None,
         end_date: str = None,
         args=None,
-    ) -> Union[pd.DataFrame, None]:
+    ) -> pd.DataFrame | None:
         """
         api 接口请求行情数据
         """
@@ -326,7 +332,7 @@ class ExchangeBinanceSpot(Exchange):
             "2m": "1m",
             "1m": "1m",
         }
-        if frequency not in frequency_map.keys():
+        if frequency not in frequency_map:
             raise Exception(f"不支持的周期: {frequency}")
 
         if start_date is not None:
@@ -374,7 +380,7 @@ class ExchangeBinanceSpot(Exchange):
             kline_pd = convert_currency_kline_frequency(kline_pd, frequency)
         return kline_pd
 
-    def ticks(self, codes: List[str]) -> Dict[str, Tick]:
+    def ticks(self, codes: list[str]) -> dict[str, Tick]:
         res_ticks = {}
         _ts = self.exchange.fetch_tickers(codes)
         for _s, _t in _ts.items():
@@ -417,13 +423,13 @@ class ExchangeBinanceSpot(Exchange):
 if __name__ == "__main__":
     ex = ExchangeBinanceSpot()
 
-    # stocks = ex.all_stocks()
-    # print(len(stocks))
+    stocks = ex.all_stocks()
+    print(len(stocks))
     # stocks = sorted(stocks, key=lambda x: x["precision"], reverse=True)
     # for _s in stocks[0:10]:
     #     print(_s)
 
-    klines = ex.klines("BTC/USDT", "5m")
+    klines = ex.klines("BTCDOM/USDT", "4h")
     print(klines)
 
     # ticks = ex.ticks(["BTC/USDT"])
