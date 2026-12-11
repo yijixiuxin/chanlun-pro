@@ -150,6 +150,7 @@ predict
 .vscode
 .chanlun_pro
 tests
+script/my_test
 
 
 # 配置文件排除

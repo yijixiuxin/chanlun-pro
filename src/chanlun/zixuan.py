@@ -116,8 +116,11 @@ class ZiXuan:
 
     def rename_stock(self, zx_group, code, rename):
         """
-        修改指定代码的自选名称
+        修改指定代码的自选名称（stock_name 字段为 VARCHAR(100)，最长100字符）
         """
+        rename = (rename or "").strip()
+        if rename == "" or len(rename) > 100:
+            return False
         db.zx_update_stock_name(self.market_type, zx_group, code, rename)
         return True
 

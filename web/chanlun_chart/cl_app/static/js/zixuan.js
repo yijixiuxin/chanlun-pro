@@ -92,12 +92,13 @@ var ZiXuan = (function () {
     },
     render_zixuan_stocks: function () {
       // 自选列表渲染与操作
-      layui.use(["table", "dropdown", "util"], function () {
+      layui.use(["table", "dropdown", "util", "layer"], function () {
         var laytpl = layui.laytpl;
         let table = layui.table;
         let dropdown = layui.dropdown;
+        var layer = layui.layer;
         var code_show_tpl = laytpl(
-          "<div style='color:{{= d.color }}' class='layui-font-14'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
+          "<div style='color:{{= d.color }}' class='layui-font-14 zx-stock-name' title='{{= d.name }}'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
         );
         var rate_show_tpl = laytpl(
           "<div class='code_rate' data-code='{{= d.code }}'><div class='layui-font-14'>{{= d.rate }}%</div><div class='layui-font-12'>{{= d.price }}</div><div>"
@@ -168,6 +169,7 @@ var ZiXuan = (function () {
             { title: "删除", id: "del" },
             { title: "置顶", id: "sort_1", direction: "top" },
             { title: "置底", id: "sort_2", direction: "bottom" },
+            { title: "重命名", id: "rename" },
             {
               title: "色彩",
               id: "color_1",
@@ -266,6 +268,42 @@ var ZiXuan = (function () {
                     }
                   },
                 });
+              } else if (menuData["id"] === "rename") {
+                layer.prompt(
+                  {
+                    title: "输入新的股票名称",
+                    value: data["name"],
+                    maxlength: 100,
+                  },
+                  function (value, index) {
+                    value = $.trim(value);
+                    if (value === "") {
+                      layer.msg("名称不能为空");
+                      return;
+                    }
+                    $.ajax({
+                      type: "POST",
+                      url: "/set_stock_zixuan",
+                      data: {
+                        opt: "RENAME",
+                        market: Utils.get_market(),
+                        group_name: ZiXuan.zx_group,
+                        code: data.code,
+                        name: value,
+                      },
+                      dataType: "json",
+                      success: function (res) {
+                        layer.close(index);
+                        if (res["ok"]) {
+                          layer.msg("重命名成功");
+                          obj.update({ name: value }, true);
+                        } else {
+                          layer.msg("重命名失败");
+                        }
+                      },
+                    });
+                  }
+                );
               } else if (menuData["title"] === "色彩") {
                 $.ajax({
                   type: "POST",

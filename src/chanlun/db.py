@@ -1303,11 +1303,11 @@ class DB:
         """
         with self.Session() as session:
             # 相同的 market,code/mark_time/mark_label 只能有一个，先删除一下
-            session.query(TableByTVMarks).filter(
-                TableByTVMarks.market == market,
-                TableByTVMarks.stock_code == stock_code,
-                TableByTVMarks.mark_time == mark_time,
-                TableByTVMarks.mark_label == mark_label,
+            session.query(TableByTVMarksPrice).filter(
+                TableByTVMarksPrice.market == market,
+                TableByTVMarksPrice.stock_code == stock_code,
+                TableByTVMarksPrice.mark_time == mark_time,
+                TableByTVMarksPrice.mark_label == mark_label,
             ).delete()
 
             mark = TableByTVMarksPrice(
@@ -1349,7 +1349,7 @@ class DB:
     def marks_del_by_price(self, market: str, mark_label: str):
         with self.Session() as session:
             session.query(TableByTVMarksPrice).filter(
-                TableByTVMarks.market == market,
+                TableByTVMarksPrice.market == market,
                 TableByTVMarksPrice.mark_label == mark_label,
             ).delete(synchronize_session=False)
             session.commit()

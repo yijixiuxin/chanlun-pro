@@ -1086,6 +1086,8 @@ def create_app(test_config=None):
         elif opt == "COLOR":
             color = request.form["color"]
             res = zx.color_stock(group_name, code, color)
+        elif opt == "RENAME":
+            res = zx.rename_stock(group_name, code, request.form["name"])
         elif opt == "SORT":
             direction = request.form["direction"]
             if direction == "top":

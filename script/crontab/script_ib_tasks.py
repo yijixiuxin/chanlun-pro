@@ -67,7 +67,7 @@ def run_tasks(client_id: int):
             if history_klines is not None and len(history_klines) >= 100:
                 # 如果有之前保存的历史行情，则进行比较与增量更新
                 diff_days = (
-                    datetime.datetime.now() - history_klines.iloc[-1]["date"]  # noqa: DTZ005
+                    datetime.datetime.now() - history_klines.iloc[-1]["date"]
                 ).days + 30
                 new_durationStr = f"{diff_days} D"
 
@@ -208,7 +208,13 @@ def run_tasks(client_id: int):
         return info
 
     def positions(code: str = ""):
-        hold_positions = get_ib().positions(account=config.IB_ACCOUNT)
+        """
+        获取当前持仓
+
+        ib.positions() 只读取 ib_insync 的本地缓存；多 worker（不同 clientId）连接时，
+        未收到持仓变化通知的 worker 会一直返回旧持仓（如 KHC 已卖出仍显示 44 股）。
+        这里主动 reqPositions() 从 IB 拉取最新持仓，并过滤掉已归零的持仓。
+        """
         hold_positions = [
             {
                 "code": get_code_by_contract(_p.contract),
@@ -216,7 +222,9 @@ def run_tasks(client_id: int):
                 "avgCost": _p.avgCost,
                 "position": _p.position,
             }
-            for _p in hold_positions
+            for _p in get_ib().reqPositions()
+            if _p.position != 0
+            and (not config.IB_ACCOUNT or _p.account == config.IB_ACCOUNT)
         ]
 
         if code != "":
@@ -301,9 +309,8 @@ def run_tasks(client_id: int):
                 ib.cancelOrder(trade.order)
                 t_cancel = time.time()
                 while (
-                    (not trade.isDone() or _is_local_cancel(trade))
-                    and time.time() - t_cancel < cancel_timeout
-                ):
+                    not trade.isDone() or _is_local_cancel(trade)
+                ) and time.time() - t_cancel < cancel_timeout:
                     ib.sleep(1)
 
             # 记录本次订单的成交情况

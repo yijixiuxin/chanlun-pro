@@ -48,3 +48,10 @@
   border: #5f5f5f 1px solid;
 }
 
+/* 自选股票名称过长时省略显示，鼠标悬浮通过 title 提示全名 */
+.zx-stock-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
