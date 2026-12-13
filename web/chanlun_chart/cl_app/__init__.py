@@ -44,6 +44,10 @@ from chanlun.exchange import get_exchange
 from chanlun.exchange.stocks_bkgn import StocksBKGN
 from chanlun.tools.ai_analyse import AIAnalyse
 from chanlun.tools.ai_predict import AITrendPredict
+from chanlun.tools.ema_optimizer import (
+    find_optimal_ema_params,
+    normalize_search_params,
+)
 from chanlun.zixuan import ZiXuan
 
 from .alert_tasks import AlertTasks
@@ -670,6 +674,43 @@ def create_app(test_config=None):
             ),  # 是否是后续更新数据
         }
         return info
+
+    @app.route("/tv/adaptive_ema_params")
+    @login_required
+    def tv_adaptive_ema_params():
+        """
+        获取指定标的、周期的自适应 EMA 长短均线参数（供自定义指标使用）
+        """
+        market = request.args.get("market", "").lower()
+        code = request.args.get("code", "")
+        frequency = request.args.get("frequency", "")
+        # 支持传入图表周期（1D/30 等）或缠论内部周期（d/30m）
+        frequency = resolution_maps.get(frequency, frequency)
+        if not market or not code or not frequency:
+            return {"short": 0, "long": 0}
+
+        try:
+            short_periods, long_periods, min_ratio = normalize_search_params(
+                short_min=request.args.get("short_min"),
+                short_max=request.args.get("short_max"),
+                long_min=request.args.get("long_min"),
+                long_max=request.args.get("long_max"),
+                min_ratio=request.args.get("min_ratio"),
+            )
+            klines = get_exchange(Market(market)).klines(code, frequency)
+            cl_config = query_cl_chart_config(market, code)
+            return find_optimal_ema_params(
+                market,
+                code,
+                klines,
+                frequency,
+                cl_config,
+                short_periods=short_periods,
+                long_periods=long_periods,
+                min_long_short_ratio=min_ratio,
+            )
+        except Exception:  # noqa: BLE001
+            return {"short": 0, "long": 0}
 
     @app.route("/tv/timescale_marks")
     @login_required

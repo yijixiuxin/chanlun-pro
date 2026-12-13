@@ -33,6 +33,18 @@ const CHART_CONFIG = {
   ],
 };
 
+// 自定义“缠论自适应EMA”指标名称与参数缓存时间
+const ADAPTIVE_EMA_STUDY_NAME = "缠论自适应EMA";
+const ADAPTIVE_EMA_CACHE_MS = 5 * 60 * 1000;
+// 与 src/chanlun/tools/ema_optimizer.py 中的默认搜索范围保持一致
+const ADAPTIVE_EMA_DEFAULTS = {
+  short_min: 15,
+  short_max: 40,
+  long_min: 30,
+  long_max: 200,
+  min_ratio: 1.5,
+};
+
 // 防抖函数
 function debounce(func, wait) {
   let timeout;
@@ -160,6 +172,9 @@ class ChartManager {
   constructor(id) {
     this.id = id;
     this.obj_charts = {};
+    this.adaptive_ema_params = {};
+    this.adaptive_ema_pending = {};
+    this.adaptive_ema_timer = null;
     this.widget = null;
     this.udf_datafeed = null;
     this.chart = null;
@@ -248,6 +263,7 @@ class ChartManager {
       TvIdxAMA.idx(PineJS),
       TvIdxATR.idx(PineJS),
       TvIdxCDBB.idx(PineJS),
+      TvIdxChanlunAdaptiveEMA.idx(PineJS),
       TvIdxCMCM.idx(PineJS),
       TvIdxDemo.idx(PineJS),
       TvIdxFCX.idx(PineJS),
@@ -367,6 +383,15 @@ class ChartManager {
       this.chart
         .onVisibleRangeChanged()
         .subscribe(null, () => this.handleVisibleRangeChange());
+
+      // 定时检查自定义“缠论自适应EMA”指标的参数设置变化
+      if (this.adaptive_ema_timer) {
+        clearInterval(this.adaptive_ema_timer);
+      }
+      this.adaptive_ema_timer = setInterval(
+        () => this.syncAdaptiveEmaParams(),
+        3000
+      );
     });
   }
 
@@ -536,6 +561,132 @@ class ChartManager {
       });
     }
     return this.obj_charts[symbolKey];
+  }
+
+  // 读取已添加的自定义指标中的搜索范围设置
+  getAdaptiveEmaSettings(studyApi) {
+    const defaults = ADAPTIVE_EMA_DEFAULTS;
+    if (!studyApi) return { ...defaults };
+    const values = studyApi.getInputValues() || [];
+    const getValue = (id, fallback) => {
+      const item = values.find((_v) => _v.id === id);
+      const value = item ? Number(item.value) : NaN;
+      return Number.isFinite(value) && value > 0 ? value : fallback;
+    };
+    return {
+      short_min: getValue("short_min", defaults.short_min),
+      short_max: getValue("short_max", defaults.short_max),
+      long_min: getValue("long_min", defaults.long_min),
+      long_max: getValue("long_max", defaults.long_max),
+      min_ratio: getValue("min_ratio", defaults.min_ratio),
+    };
+  }
+
+  // 获取并同步自定义“缠论自适应EMA”指标所需的参数
+  syncAdaptiveEmaParams() {
+    const chart = this.chart;
+    const symbolInterval = this.widget?.symbolInterval();
+    if (!chart || !symbolInterval) return;
+    const symbolParts = (symbolInterval.symbol || "").split(":");
+    if (symbolParts.length < 2) return;
+    const market = symbolParts[0].toLowerCase();
+    const code = symbolParts[1];
+    const ext = chart.symbolExt();
+    const ticker = ext?.ticker || symbolInterval.symbol;
+    const interval = symbolInterval.interval;
+    const dataKey = `${ticker}_${interval}`;
+
+    const studies = (chart.getAllStudies() || []).filter(
+      (study) => study.name === ADAPTIVE_EMA_STUDY_NAME
+    );
+    const settings = this.getAdaptiveEmaSettings(
+      studies.length > 0 ? chart.getStudyById(studies[0].id) : null
+    );
+    const settingsKey = [
+      settings.short_min,
+      settings.short_max,
+      settings.long_min,
+      settings.long_max,
+      settings.min_ratio,
+    ].join("_");
+    const cacheKey = `${dataKey}_${settingsKey}`;
+
+    const cached = this.adaptive_ema_params[cacheKey];
+    if (cached && Date.now() - cached.ts < ADAPTIVE_EMA_CACHE_MS) {
+      if (cached.short && cached.long) {
+        this.setAdaptiveEmaParams(dataKey, cached);
+      }
+      return;
+    }
+    if (this.adaptive_ema_pending[cacheKey]) return;
+    this.adaptive_ema_pending[cacheKey] = true;
+    $.getJSON(
+      "/tv/adaptive_ema_params",
+      {
+        market: market,
+        code: code,
+        frequency: interval,
+        short_min: settings.short_min,
+        short_max: settings.short_max,
+        long_min: settings.long_min,
+        long_max: settings.long_max,
+        min_ratio: settings.min_ratio,
+      },
+      (res) => {
+        this.adaptive_ema_pending[cacheKey] = false;
+        if (!res || !res.short || !res.long) {
+          this.adaptive_ema_params[cacheKey] = {
+            short: 0,
+            long: 0,
+            ts: Date.now(),
+          };
+          return;
+        }
+        this.adaptive_ema_params[cacheKey] = {
+          short: res.short,
+          long: res.long,
+          ts: Date.now(),
+        };
+        this.setAdaptiveEmaParams(dataKey, this.adaptive_ema_params[cacheKey]);
+      }
+    ).fail(() => {
+      this.adaptive_ema_pending[cacheKey] = false;
+      this.adaptive_ema_params[cacheKey] = {
+        short: 0,
+        long: 0,
+        ts: Date.now(),
+      };
+    });
+  }
+
+  // 写入指标参数全局表，并把接口返回的周期回显到已添加的自定义指标
+  setAdaptiveEmaParams(key, params) {
+    const globals = (window.chanlun_adaptive_ema_params =
+      window.chanlun_adaptive_ema_params || {});
+    globals[key] = { short: params.short, long: params.long };
+
+    const chart = this.chart;
+    if (!chart) return;
+    const studies = (chart.getAllStudies() || []).filter(
+      (study) => study.name === ADAPTIVE_EMA_STUDY_NAME
+    );
+    studies.forEach((study) => {
+      const studyApi = chart.getStudyById(study.id);
+      const values = studyApi.getInputValues() || [];
+      const getValue = (id) => {
+        const item = values.find((_v) => _v.id === id);
+        return item ? Number(item.value) : 0;
+      };
+      if (
+        getValue("ema_short") !== params.short ||
+        getValue("ema_long") !== params.long
+      ) {
+        studyApi.setInputValues([
+          { id: "ema_short", value: params.short },
+          { id: "ema_long", value: params.long },
+        ]);
+      }
+    });
   }
 
   // 绘制图表元素
@@ -729,6 +880,8 @@ class ChartManager {
 
     // 绘制所有图表元素
     this.drawChartElements(chartData);
+    // 同步自定义“缠论自适应EMA”指标参数
+    this.syncAdaptiveEmaParams();
 
     const code_end = performance.now();
     console.log(
