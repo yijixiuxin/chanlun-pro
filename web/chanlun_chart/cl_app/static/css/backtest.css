@@ -28,6 +28,9 @@ body { background: #131722; }
   border-top: 2px solid #2a2e39;
 }
 
+.bt-charts.bt-high-hidden .bt-chart-small { flex: 1; }
+.bt-charts.bt-high-hidden .bt-chart-high { display: none; }
+
 .bt-panel {
   flex: 3;
   min-width: 280px;
@@ -58,12 +61,12 @@ body { background: #131722; }
 .bt-btn-group button { margin-right: 4px; }
 
 /* 回测记录按钮：回测页固定暗色，避免 layui 默认亮色按钮不协调 */
-#bt-btn-records {
+#bt-btn-records, #bt-btn-toggle-high {
   background: #2a2e39;
   border: 1px solid #363a45;
   color: #d1d4dc;
 }
-#bt-btn-records:hover {
+#bt-btn-records:hover, #bt-btn-toggle-high:hover {
   background: #363a45;
   border-color: #363a45;
   color: #fff;

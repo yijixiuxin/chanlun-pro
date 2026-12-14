@@ -22,6 +22,16 @@ const BT_CONFIG = {
   CHART_TYPES: ["fxs", "bis", "xds", "zsds", "bi_zss", "xd_zss", "zsd_zss", "bcs", "mmds"],
 };
 
+const BT_ADAPTIVE_EMA_STUDY_NAME = "缠论自适应EMA";
+const BT_ADAPTIVE_EMA_CACHE_MS = 5 * 60 * 1000;
+const BT_ADAPTIVE_EMA_DEFAULTS = {
+  short_min: 15,
+  short_max: 40,
+  long_min: 30,
+  long_max: 200,
+  min_ratio: 1.5,
+};
+
 // === 工具函数 ===
 function btDebounce(func, wait) {
   let timeout;
@@ -267,11 +277,14 @@ const BacktestApp = {
   saveLoadAdapters: null,
   timerId: null, speedMs: 2000, currentBarTime: 0,
   sessionLoaded: false, sessionKey: null, startPos: 0,
-  running: false, paused: false,
+  running: false, paused: false, highChartVisible: true,
 
   // 画图状态 — 按图表分别跟踪已画的元素（参照 charts.js 的 obj_charts 模式）
   objCharts: { small: null, high: null },
   debouncedDraw: { small: null, high: null },
+  adaptiveEmaParams: {},
+  adaptiveEmaPending: {},
+  adaptiveEmaTimers: { small: null, high: null },
 
   // 交易状态
   capital: BT_CONFIG.INITIAL_CAPITAL,
@@ -325,7 +338,7 @@ const BacktestApp = {
       library_path: "static/charting_library/",
       theme: "Dark", timezone: "Asia/Shanghai", locale: "zh",
       disabled_features: ["go_to_date", "header_symbol_search", "header_compare",
-        "display_market_status", "symbol_info", "volume_force_overlay", 'header_screenshot', 'use_localstorage_for_settings', 'save_chart_properties_to_local_storage'],
+        "display_market_status", "symbol_info", "volume_force_overlay", 'header_screenshot'],
       // study_templates：允许保存指标模板；saveload_storage_customization：本版本库必须开启才会使用 save_load_adapter
       enabled_features: ["study_templates", "saveload_storage_customization"], time_frames: [],
       save_load_adapter: this.saveLoadAdapters.small,
@@ -333,7 +346,8 @@ const BacktestApp = {
       custom_indicators_getter: function (PineJS) {
         return Promise.resolve([
           TvIdxAMA.idx(PineJS), TvIdxATR.idx(PineJS), TvIdxCDBB.idx(PineJS),
-          TvIdxCMCM.idx(PineJS), TvIdxDemo.idx(PineJS), TvIdxFCX.idx(PineJS),
+          TvIdxChanlunAdaptiveEMA.idx(PineJS), TvIdxCMCM.idx(PineJS),
+          TvIdxDemo.idx(PineJS), TvIdxFCX.idx(PineJS),
           TvIdxHDLY.idx(PineJS), TvIdxHeima.idx(PineJS), TvIdxHLBLW.idx(PineJS),
           TvIdxHLFTX.idx(PineJS), TvIdxKDJ.idx(PineJS), TvIdxPinbar.idx(PineJS),
           TvIdxLTQS.idx(PineJS), TvIdxMA.idx(PineJS), TvIdxMACDBL.idx(PineJS),
@@ -349,14 +363,15 @@ const BacktestApp = {
       library_path: "static/charting_library/",
       theme: "Dark", timezone: "Asia/Shanghai", locale: "zh",
       disabled_features: ["go_to_date", "header_symbol_search", "header_compare",
-        "display_market_status", "symbol_info", "volume_force_overlay", 'header_screenshot', 'use_localstorage_for_settings', 'save_chart_properties_to_local_storage'],
+        "display_market_status", "symbol_info", "volume_force_overlay", 'header_screenshot'],
       enabled_features: ["study_templates", "saveload_storage_customization"], time_frames: [],
       save_load_adapter: this.saveLoadAdapters.high,
       load_last_chart: true,
       custom_indicators_getter: function (PineJS) {
         return Promise.resolve([
           TvIdxAMA.idx(PineJS), TvIdxATR.idx(PineJS), TvIdxCDBB.idx(PineJS),
-          TvIdxCMCM.idx(PineJS), TvIdxDemo.idx(PineJS), TvIdxFCX.idx(PineJS),
+          TvIdxChanlunAdaptiveEMA.idx(PineJS), TvIdxCMCM.idx(PineJS),
+          TvIdxDemo.idx(PineJS), TvIdxFCX.idx(PineJS),
           TvIdxHDLY.idx(PineJS), TvIdxHeima.idx(PineJS), TvIdxHLBLW.idx(PineJS),
           TvIdxHLFTX.idx(PineJS), TvIdxKDJ.idx(PineJS), TvIdxPinbar.idx(PineJS),
           TvIdxLTQS.idx(PineJS), TvIdxMA.idx(PineJS), TvIdxMACDBL.idx(PineJS),
@@ -371,18 +386,27 @@ const BacktestApp = {
       self.debouncedDraw.small = btDebounce(() => self.drawChanlun("small"), BT_CONFIG.DRAW_DEBOUNCE_MS);
       self.chartSmall.onDataLoaded().subscribe(null, () => self.debouncedDraw.small());
       self.chartSmall.onVisibleRangeChanged().subscribe(null, () => self.debouncedDraw.small());
+      self.startAdaptiveEmaSync("small");
     });
     this.widgetHigh.onChartReady(() => {
       self.chartHigh = self.widgetHigh.activeChart();
       self.debouncedDraw.high = btDebounce(() => self.drawChanlun("high"), BT_CONFIG.DRAW_DEBOUNCE_MS);
       self.chartHigh.onDataLoaded().subscribe(null, () => self.debouncedDraw.high());
       self.chartHigh.onVisibleRangeChanged().subscribe(null, () => self.debouncedDraw.high());
+      self.startAdaptiveEmaSync("high");
     });
   },
 
   // === 数据加载 ===
   reloadSession() {
     const self = this;
+    Object.values(this.adaptiveEmaTimers).forEach(timer => {
+      if (timer) clearInterval(timer);
+    });
+    this.adaptiveEmaTimers = { small: null, high: null };
+    this.adaptiveEmaParams = {};
+    this.adaptiveEmaPending = {};
+    window.chanlun_adaptive_ema_params = {};
     if (this.widgetSmall) { this.widgetSmall.remove(); this.widgetSmall = null; this.chartSmall = null; }
     if (this.widgetHigh) { this.widgetHigh.remove(); this.widgetHigh = null; this.chartHigh = null; }
     $("#tv_chart_small, #tv_chart_high").empty();
@@ -599,6 +623,118 @@ const BacktestApp = {
     });
   },
 
+  // === 缠论自适应 EMA ===
+  startAdaptiveEmaSync(chartKey) {
+    if (this.adaptiveEmaTimers[chartKey]) {
+      clearInterval(this.adaptiveEmaTimers[chartKey]);
+    }
+    this.syncAdaptiveEmaParams(chartKey);
+    this.adaptiveEmaTimers[chartKey] = setInterval(
+      () => this.syncAdaptiveEmaParams(chartKey), 3000
+    );
+  },
+
+  getAdaptiveEmaSettings(studyApi) {
+    const defaults = BT_ADAPTIVE_EMA_DEFAULTS;
+    if (!studyApi) return { ...defaults };
+    const values = studyApi.getInputValues() || [];
+    const getValue = (id, fallback) => {
+      const item = values.find(value => value.id === id);
+      const value = item ? Number(item.value) : NaN;
+      return Number.isFinite(value) && value > 0 ? value : fallback;
+    };
+    return {
+      short_min: getValue("short_min", defaults.short_min),
+      short_max: getValue("short_max", defaults.short_max),
+      long_min: getValue("long_min", defaults.long_min),
+      long_max: getValue("long_max", defaults.long_max),
+      min_ratio: getValue("min_ratio", defaults.min_ratio),
+    };
+  },
+
+  syncAdaptiveEmaParams(chartKey) {
+    const chart = chartKey === "small" ? this.chartSmall : this.chartHigh;
+    const widget = chartKey === "small" ? this.widgetSmall : this.widgetHigh;
+    const symbolInterval = widget?.symbolInterval();
+    if (!chart || !symbolInterval || !this.sessionKey) return;
+
+    const studies = (chart.getAllStudies() || []).filter(
+      study => study.name === BT_ADAPTIVE_EMA_STUDY_NAME
+    );
+    if (studies.length === 0) return;
+
+    const settings = this.getAdaptiveEmaSettings(chart.getStudyById(studies[0].id));
+    const ext = chart.symbolExt();
+    const ticker = ext?.ticker || symbolInterval.symbol;
+    const interval = symbolInterval.interval;
+    const dataKey = `${ticker}_${interval}`;
+    const settingsKey = [
+      settings.short_min, settings.short_max, settings.long_min,
+      settings.long_max, settings.min_ratio,
+    ].join("_");
+    const cacheKey = `${this.sessionKey}_${dataKey}_${settingsKey}`;
+
+    const cached = this.adaptiveEmaParams[cacheKey];
+    if (cached && Date.now() - cached.ts < BT_ADAPTIVE_EMA_CACHE_MS) {
+      if (cached.short && cached.long) {
+        this.setAdaptiveEmaParams(chartKey, dataKey, cached);
+      }
+      return;
+    }
+    if (this.adaptiveEmaPending[cacheKey]) return;
+
+    const requestSessionKey = this.sessionKey;
+    this.adaptiveEmaPending[cacheKey] = true;
+    $.getJSON("/backtest/adaptive_ema_params", {
+      frequency: interval,
+      short_min: settings.short_min,
+      short_max: settings.short_max,
+      long_min: settings.long_min,
+      long_max: settings.long_max,
+      min_ratio: settings.min_ratio,
+    }, res => {
+      this.adaptiveEmaPending[cacheKey] = false;
+      if (requestSessionKey !== this.sessionKey) return;
+      const params = res && res.short && res.long
+        ? { short: res.short, long: res.long, ts: Date.now() }
+        : { short: 0, long: 0, ts: Date.now() };
+      this.adaptiveEmaParams[cacheKey] = params;
+      if (params.short && params.long) {
+        this.setAdaptiveEmaParams(chartKey, dataKey, params);
+      }
+    }).fail(() => {
+      this.adaptiveEmaPending[cacheKey] = false;
+      if (requestSessionKey !== this.sessionKey) return;
+      this.adaptiveEmaParams[cacheKey] = { short: 0, long: 0, ts: Date.now() };
+    });
+  },
+
+  setAdaptiveEmaParams(chartKey, dataKey, params) {
+    const globals = window.chanlun_adaptive_ema_params = window.chanlun_adaptive_ema_params || {};
+    globals[dataKey] = { short: params.short, long: params.long };
+
+    const chart = chartKey === "small" ? this.chartSmall : this.chartHigh;
+    if (!chart) return;
+    const studies = (chart.getAllStudies() || []).filter(
+      study => study.name === BT_ADAPTIVE_EMA_STUDY_NAME
+    );
+    studies.forEach(study => {
+      const studyApi = chart.getStudyById(study.id);
+      if (!studyApi) return;
+      const values = studyApi.getInputValues() || [];
+      const getValue = id => {
+        const item = values.find(value => value.id === id);
+        return item ? Number(item.value) : 0;
+      };
+      if (getValue("ema_short") !== params.short || getValue("ema_long") !== params.long) {
+        studyApi.setInputValues([
+          { id: "ema_short", value: params.short },
+          { id: "ema_long", value: params.long },
+        ]);
+      }
+    });
+  },
+
   // === 缠论绘制（参照 charts.js 的 draw_chanlun / drawChartElements 模式） ===
 
   // 初始化图表容器
@@ -810,6 +946,32 @@ const BacktestApp = {
   // 绘制缠论图表
   drawChanlun(chartKey) {
     this.drawChartElements(chartKey);
+    this.syncAdaptiveEmaParams(chartKey);
+  },
+
+  setReplaySpeed(value) {
+    const slider = $("#bt-speed-slider");
+    const min = parseInt(slider.attr("min")) || 1;
+    const max = parseInt(slider.attr("max")) || 20;
+    const current = parseInt(slider.val()) || 4;
+    const val = Math.min(max, Math.max(min, parseInt(value) || current));
+    const changed = val * 500 !== this.speedMs;
+
+    slider.val(val);
+    this.speedMs = val * 500;
+    $("#bt-speed-label").text((this.speedMs / 1000).toFixed(1) + "s");
+    if (changed && this.running && !this.paused) this.restartTimer();
+  },
+
+  adjustReplaySpeed(delta) {
+    const current = parseInt($("#bt-speed-slider").val()) || 4;
+    this.setReplaySpeed(current + delta);
+  },
+
+  toggleHighChart() {
+    this.highChartVisible = !this.highChartVisible;
+    $("#bt-charts").toggleClass("bt-high-hidden", !this.highChartVisible);
+    $("#bt-btn-toggle-high").text(this.highChartVisible ? "隐藏周线" : "显示周线");
   },
 
   // === 事件绑定 ===
@@ -823,11 +985,24 @@ const BacktestApp = {
     $("#bt-btn-sell").click(() => self.trade("sell"));
     $("#bt-btn-close").click(() => self.trade("close"));
     $("#bt-btn-records").click(() => self.openRecordsPopup());
+    $("#bt-btn-toggle-high").click(() => self.toggleHighChart());
 
     // 空格键快捷切换开始/暂停：未运行时开始，运行中暂停，暂停中继续
     // 同时阻断空格默认行为（页面滚动、聚焦按钮被激活等）
     $(document).on("keydown", function (e) {
       if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const target = e.target;
+        const isEditing = target && target.id !== "bt-speed-slider" && (
+          target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)
+        );
+        if (isEditing) return;
+        e.preventDefault();
+        self.adjustReplaySpeed(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
+
       if (e.key !== " " && e.code !== "Space") return;
       e.preventDefault();
       if (e.repeat) return;
@@ -840,11 +1015,7 @@ const BacktestApp = {
     });
 
     $("#bt-speed-slider").on("input", function () {
-      const val = parseInt($(this).val());
-      self.speedMs = val * 500;
-      $("#bt-speed-label").text((self.speedMs / 1000).toFixed(1) + "s");
-      // 回放运行中立即生效：重启定时器
-      if (self.running && !self.paused) self.restartTimer();
+      self.setReplaySpeed($(this).val());
     });
 
     // 仓位百分比快捷输入：Math.floor(资金 * 百分比 / 价格 / 100) * 100

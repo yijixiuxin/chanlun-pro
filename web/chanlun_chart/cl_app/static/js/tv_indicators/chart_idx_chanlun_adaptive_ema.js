@@ -135,7 +135,7 @@ var TvIdxChanlunAdaptiveEMA = (function () {
             this._context = context;
             this._input = inputCallback;
 
-            // 平台会把 /tv/adaptive_ema_params 返回的参数写入该全局对象，
+            // 平台会把自适应 EMA 参数接口返回的参数写入该全局对象，
             // key 为 “标的ticker_周期”，例如 a:SH.000001_1D
             const ticker = PineJS.Std.ticker(context) || "";
             const period = context.symbol.period;

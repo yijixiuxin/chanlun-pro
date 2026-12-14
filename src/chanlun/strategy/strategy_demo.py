@@ -1,5 +1,3 @@
-from typing import Dict, List, Union
-
 from chanlun.backtesting.base import POSITION, MarketDatas, Operation, Strategy
 from chanlun.cl_interface import BI
 
@@ -15,8 +13,8 @@ class StrategyDemo(Strategy):
         self._max_loss_rate = None  # 最大亏损比例设置
 
     def open(
-        self, code, market_data: MarketDatas, poss: Dict[str, POSITION]
-    ) -> List[Operation]:
+        self, code, market_data: MarketDatas, poss: dict[str, POSITION]
+    ) -> list[Operation]:
         """
         开仓监控，返回开仓配置
         """
@@ -88,7 +86,7 @@ class StrategyDemo(Strategy):
 
     def close(
         self, code, mmd: str, pos: POSITION, market_data: MarketDatas
-    ) -> Union[Operation, None]:
+    ) -> Operation | None:
         """
         持仓监控，返回平仓配置
         """
@@ -174,7 +172,6 @@ class StrategyDemo(Strategy):
 
 
 if __name__ == "__main__":
-
     from chanlun.backtesting import backtest
     from chanlun.cl_utils import query_cl_chart_config
     from chanlun.config import get_data_path

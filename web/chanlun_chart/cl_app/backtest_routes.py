@@ -11,6 +11,7 @@ from chanlun.cl_utils import cl_data_to_tv_chart, query_cl_chart_config
 from chanlun.db import db
 from chanlun.exchange import get_exchange
 from chanlun.exchange.exchange import convert_stock_kline_frequency
+from chanlun.tools.ema_optimizer import find_optimal_ema_params, normalize_search_params
 from chanlun.tools.klines_tool import klines_to_heikin_ashi_klines
 
 # 回测回放 session 存储
@@ -130,6 +131,41 @@ def register_backtest_routes(app):
             "price": cd.get_src_klines()[-1].c,
             "mmds": cl_chart_data["mmds"],
         }
+
+    @app.route("/backtest/adaptive_ema_params")
+    @login_required
+    def backtest_adaptive_ema_params():
+        """使用当前回测进度内的 K 线计算自适应 EMA 参数"""
+        session_id = session.get("bt_session_id")
+        rs = _replay_sessions.get(session_id)
+        frequency = request.args.get("frequency", "")
+        frequency = {"1D": "d", "1W": "w"}.get(frequency, frequency)
+        if rs is None or frequency not in (rs["small_freq"], rs["high_freq"]):
+            return {"short": 0, "long": 0}
+
+        try:
+            short_periods, long_periods, min_ratio = normalize_search_params(
+                short_min=request.args.get("short_min"),
+                short_max=request.args.get("short_max"),
+                long_min=request.args.get("long_min"),
+                long_max=request.args.get("long_max"),
+                min_ratio=request.args.get("min_ratio"),
+            )
+            klines = rs["all_klines"].iloc[: rs["current_pos"] + 1].copy()
+            if frequency == rs["high_freq"]:
+                klines = convert_stock_kline_frequency(klines, frequency)
+            return find_optimal_ema_params(
+                "a",
+                rs["code"],
+                klines,
+                frequency,
+                rs["cl_config"],
+                short_periods=short_periods,
+                long_periods=long_periods,
+                min_long_short_ratio=min_ratio,
+            )
+        except Exception:  # noqa: BLE001
+            return {"short": 0, "long": 0}
 
     @app.route("/backtest/start", methods=["POST"])
     @login_required

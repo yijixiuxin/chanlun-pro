@@ -28,8 +28,9 @@
           <br />
           <button class="layui-btn layui-btn-warm" id="bt-btn-stop">重新开始</button>
           <button class="layui-btn layui-btn-primary" id="bt-btn-records">回测记录</button>
+          <button class="layui-btn layui-btn-primary" id="bt-btn-toggle-high">隐藏周线</button>
         </div>
-        <div>* 可使用空格键进行回放控制</div>
+        <div>* 空格键开始/暂停，左右方向键调整回放速度</div>
         <div class="bt-speed">
           <label>回放速度: <span id="bt-speed-label">2s</span></label>
           <input type="range" id="bt-speed-slider" min="1" max="20" value="4" step="1" />
@@ -94,6 +95,7 @@
   <script src="{{ url_for('static', filename='charting_library/charting_library.standalone.js') }}?version=1.0.0"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_ama.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_atr.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_chanlun_adaptive_ema.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_cdbb.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_cmcm.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tv_indicators/chart_idx_demo.js') }}"></script>
