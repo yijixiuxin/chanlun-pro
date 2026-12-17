@@ -36,6 +36,10 @@ var TvIdxCMCM = (function () {
               type: "shapes",
             },
             {
+              id: "plot_sell",
+              type: "shapes",
+            },
+            {
               id: "plot_high50",
               type: "histogram",
             },
@@ -113,6 +117,11 @@ var TvIdxCMCM = (function () {
                 location: "Bottom",
                 color: "#FFFF00",
               },
+              plot_sell: {
+                plottype: "shape_flag",
+                location: "Top",
+                color: "#27b94d",
+              },
               plot_high50: {
                 plottype: 1, // 柱状图
                 transparency: 0,
@@ -188,6 +197,10 @@ var TvIdxCMCM = (function () {
             },
             plot_buy: {
               title: "买点",
+              size: "small",
+            },
+            plot_sell: {
+              title: "卖点",
               size: "small",
             },
             plot_high50: {
@@ -283,6 +296,11 @@ var TvIdxCMCM = (function () {
 
             const buy_point = a_less_20_1 && a > a_1 && cross_gl_195 ? 1 : 0;
 
+            // 卖点:REF(A>50,1)AND A<REF(A,1)AND CROSS(19.5,GL),COLORGREEN,NODRAW;
+            const a_more_50_1 = this._context.new_var(a > 50 ? 1 : 0).get(1); // REF(A>50,1)
+            const cross_195_gl = gl_1 > 19.5 && gl.get(0) <= 19.5 ? 1 : 0;
+            const sell_point = a_more_50_1 && a < a_1 && cross_195_gl ? 1 : 0;
+
             // 低位:A<20,COLORLIGRAY,NODRAW;
             const low_position = a < 20 ? 1 : 0;
 
@@ -319,6 +337,7 @@ var TvIdxCMCM = (function () {
 
             // STICKLINE(买点=1,22,A,0.5,0),COLORBLUE; - 买点信号
             const buy_signal = buy_point ? a : NaN;
+            const sell_signal = sell_point ? a : NaN;
 
             // 返回所有计算结果
             return [
@@ -328,12 +347,13 @@ var TvIdxCMCM = (function () {
               ref_20, // 3: 参考线20
               ref_60, // 4: 参考线60
               buy_signal, // 5: 买点信号
-              high50_line, // 6: 高位线50
-              high50_down_line, // 7: 高位下降
-              high60_line, // 8: 高位线60
-              low20_line, // 9: 低位线20
-              low20_up_line, // 10: 低位上升
-              low10_line, // 11: 低位线10
+              sell_signal, // 6: 卖点信号
+              high50_line, // 7: 高位线50
+              high50_down_line, // 8: 高位下降
+              high60_line, // 9: 高位线60
+              low20_line, // 10: 低位线20
+              low20_up_line, // 11: 低位上升
+              low10_line, // 12: 低位线10
             ];
           };
         },

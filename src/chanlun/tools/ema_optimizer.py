@@ -29,11 +29,11 @@ except ImportError:  # pragma: no cover - 未安装 TA-Lib 时回退到 pandas
 from chanlun.cl_interface import ICL, LINE, Kline
 from chanlun.cl_utils import query_cl_chart_config, web_batch_get_cl_datas
 
-DEFAULT_SHORT_PERIODS = range(15, 41)
-DEFAULT_LONG_PERIODS = range(30, 201)
+DEFAULT_SHORT_PERIODS = range(20, 50)
+DEFAULT_LONG_PERIODS = range(50, 201)
 DEFAULT_TOLERANCE = 0.02
 DEFAULT_BREACH_RATIO = 0.25
-DEFAULT_MIN_LONG_SHORT_RATIO = 1.5
+DEFAULT_MIN_LONG_SHORT_RATIO = 2.0
 
 
 def normalize_search_params(

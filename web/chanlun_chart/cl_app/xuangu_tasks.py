@@ -80,6 +80,20 @@ xuangu_task_configs: Dict[str, Dict[str, object]] = {
         "frequency_num": 1,
         "frequency_memo": "一个周期",
     },
+    "xg_single_bi_mmd_ema_support_resistance": {
+        "name": "动态均线压力支撑买卖点",
+        "task_fun": xuangu.xg_single_bi_mmd_ema_support_resistance,
+        "task_memo": "最新笔出现买卖点，笔低点跌破短或长动态 EMA 后最新价重新站上（支撑），或笔高点突破后最新价重新跌破（压力）",
+        "frequency_num": 1,
+        "frequency_memo": "一个周期",
+    },
+    "xg_single_cmcm": {
+        "name": "超买超卖买卖点",
+        "task_fun": xuangu.xg_single_cmcm,
+        "task_memo": "买点：前一周期 A<20、当前 A 上升且 GL 上穿 19.5；卖点：前一周期 A>50、当前 A 下降且 GL 下穿 19.5",
+        "frequency_num": 1,
+        "frequency_memo": "一个周期",
+    },
 }
 
 

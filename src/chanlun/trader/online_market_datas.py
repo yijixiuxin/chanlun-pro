@@ -2,8 +2,6 @@
 线上行情数据获取对象，用于实盘交易执行
 """
 
-from typing import List, Dict
-
 import pandas as pd
 
 from chanlun.backtesting.base import MarketDatas
@@ -20,7 +18,7 @@ class OnlineMarketDatas(MarketDatas):
     def __init__(
         self,
         market: str,
-        frequencys: List[str],
+        frequencys: list[str],
         ex: Exchange,
         cl_config: dict,
         use_cache=True,
@@ -36,7 +34,7 @@ class OnlineMarketDatas(MarketDatas):
         self.use_cache = use_cache
 
         # 缓存请求的 k 线数据，需要显示清除，key 为 code_frequency 格式
-        self.cache_klines: Dict[str, pd.DataFrame] = {}
+        self.cache_klines: dict[str, pd.DataFrame] = {}
 
     def clear_cache(self):
         """

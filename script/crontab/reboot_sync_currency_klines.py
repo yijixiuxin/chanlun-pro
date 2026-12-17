@@ -1,8 +1,9 @@
-#:  -*- coding: utf-8 -*-
+import traceback
+
+from tqdm.auto import tqdm
+
 from chanlun.exchange.exchange_binance import ExchangeBinance
 from chanlun.exchange.exchange_db import ExchangeDB
-import traceback
-from tqdm.auto import tqdm
 
 """
 同步数字货币行情到数据库中
@@ -21,7 +22,7 @@ codes = [s["code"] for s in stocks]
 #     "GMT/USDT",
 #     "SOL/USDT",
 # ] # 可以自己按需增加 或者 更新全部的标的
-sync_frequencys = ["w", "d", "4h", "60m", "30m", "15m", "10m", "5m", "1m"]
+sync_frequencys = ["w", "d", "4h"]  # , "60m", "30m", "15m", "10m", "5m", "1m"]
 
 # TODO 同步各个周期的起始时间
 f_start_time_maps = {
@@ -63,18 +64,17 @@ if __name__ == "__main__":
                             )
 
                         tqdm.write(
-                            "Run code %s frequency %s klines len %s"
-                            % (code, f, len(klines))
+                            f"Run code {code} frequency {f} klines len {len(klines)}"
                         )
                         exchange.insert_klines(code, f, klines)
                         if len(klines) <= 1:
                             break
-                    except Exception as e:
-                        tqdm.write("执行 %s 同步K线异常" % code)
+                    except Exception:  # noqa: BLE001
+                        tqdm.write(f"执行 {code} 同步K线异常")
                         tqdm.write(traceback.format_exc())
                         break
 
-        except Exception as e:
-            tqdm.write("执行 %s 同步K线异常" % code)
+        except Exception as e:  # noqa: BLE001
+            tqdm.write(f"执行 {code} 同步K线异常")
             tqdm.write(e)
             tqdm.write(traceback.format_exc())

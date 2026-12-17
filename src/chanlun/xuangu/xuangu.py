@@ -12,6 +12,8 @@ from chanlun.cl_utils import (
     cal_zs_macd_infos,
     last_done_bi,
 )
+from chanlun.tools.ema_optimizer import _ema, analyze_ema_support_resistance
+from chanlun.tools.indicators import cal_cmcm
 
 """
 根据缠论数据，选择自己所需要的形态方法集合
@@ -546,6 +548,215 @@ def xg_single_ma_250(code: str, mk_datas: MarketDatas, opt_type: list = []):
     return None
 
 
+def xg_single_bi_mmd_ema_support_resistance(
+    code: str, mk_datas: MarketDatas, opt_type: list = []
+) -> None | dict:
+    """
+    最新笔在动态 EMA 支撑或压力位置出现买卖点。
+
+    做多：下跌笔出现买点，笔低点低于短或长 EMA，且最新收盘价重新站上该均线。
+    做空：上涨笔出现卖点，笔高点高于短或长 EMA，且最新收盘价重新跌破该均线。
+    周期：单周期
+    适用市场：沪深A股
+    作者：WX
+    """
+    opt_direction, opt_mmd = get_opt_types(opt_type)
+    cd = mk_datas.get_cl_data(code, mk_datas.frequencys[0])
+    src_klines = cd.get_src_klines()
+    if len(src_klines) < 2 or len(cd.get_bis()) == 0:
+        return None
+
+    bi = cd.get_bis()[-1]
+    if bi.type not in opt_direction or not bi.mmd_exists(opt_mmd, "|"):
+        return None
+
+    try:
+        ema_params = analyze_ema_support_resistance(
+            cd, short_periods=[20, 50], long_periods=[50, 200], min_long_short_ratio=2.0
+        )
+    except ValueError:
+        return None
+
+    closes = np.array([_k.c for _k in src_klines], dtype=float)
+    close = closes[-1]
+    matched_emas = []
+    for ema_type, period in ema_params.items():
+        ema_value = _ema(closes, period)[-1]
+        if not np.isfinite(ema_value):
+            continue
+        if bi.type == "down" and bi.low < ema_value < close:
+            matched_emas.append(f"{ema_type} EMA{period}({ema_value:.2f}) 形成支撑")
+        if bi.type == "up" and close < ema_value < bi.high:
+            matched_emas.append(f"{ema_type} EMA{period}({ema_value:.2f}) 形成压力")
+
+    if not matched_emas:
+        return None
+
+    mmds = [_m for _m in opt_mmd if bi.mmd_exists([_m], "|")]
+    bi_price = f"笔低点 {bi.low:.2f}" if bi.type == "down" else f"笔高点 {bi.high:.2f}"
+    return {
+        "code": code,
+        "msg": (
+            f"{cd.get_frequency()} 最新笔买卖点【{'/'.join(mmds)}】，"
+            f"{'，'.join(matched_emas)}，{bi_price}，最新价 {close:.2f}"
+        ),
+    }
+
+
+def xg_single_ema_support_resistance(
+    code: str, mk_datas: MarketDatas, opt_type: list = []
+) -> None | dict:
+    """
+    根据动态长短 EMA 的金叉、死叉及 K 线与均线的位置选股。
+
+    做多满足任一条件：短 EMA 上穿长 EMA；多头排列下阳线与任一 EMA 相交；
+    多头排列下阳线最低价位于任一 EMA 上方，且上一根 K 线与任一 EMA 相交。
+    做空条件与做多相反。
+    周期：单周期
+    适用市场：沪深A股
+    作者：WX
+    """
+    opt_type = opt_type or ["long"]
+    cd = mk_datas.get_cl_data(code, mk_datas.frequencys[0])
+    src_klines = cd.get_src_klines()
+    if len(src_klines) < 2:
+        return None
+
+    try:
+        ema_params = analyze_ema_support_resistance(
+            cd, short_periods=[20, 50], long_periods=[50, 200], min_long_short_ratio=2.0
+        )
+    except ValueError:
+        return None
+
+    closes = np.array([_k.c for _k in src_klines], dtype=float)
+    ema_values = {
+        ema_type: _ema(closes, period) for ema_type, period in ema_params.items()
+    }
+    if any(
+        len(values) < 2 or not np.all(np.isfinite(values[-2:]))
+        for values in ema_values.values()
+    ):
+        return None
+
+    previous_kline = src_klines[-2]
+    current_kline = src_klines[-1]
+    short_previous, short_current = ema_values["short"][-2:]
+    long_previous, long_current = ema_values["long"][-2:]
+    current_intersections = [
+        ema_type
+        for ema_type, values in ema_values.items()
+        if current_kline.l <= values[-1] <= current_kline.h
+    ]
+    previous_intersections = [
+        ema_type
+        for ema_type, values in ema_values.items()
+        if previous_kline.l <= values[-2] <= previous_kline.h
+    ]
+
+    signals = []
+    if "long" in opt_type:
+        if short_previous <= long_previous and short_current > long_current:
+            signals.append("做多：短均线上穿长均线")
+        if short_current > long_current and current_kline.c > current_kline.o:
+            if current_intersections:
+                signals.append(
+                    f"做多：多头排列，阳线与 {'/'.join(current_intersections)} 均线相交"
+                )
+            above_emas = [
+                ema_type
+                for ema_type, values in ema_values.items()
+                if current_kline.l > values[-1]
+            ]
+            if above_emas and previous_intersections:
+                signals.append(
+                    f"做多：多头排列，阳线最低价在 {'/'.join(above_emas)} 均线上方，"
+                    f"上一根 K 线与 {'/'.join(previous_intersections)} 均线相交"
+                )
+
+    if "short" in opt_type:
+        if short_previous >= long_previous and short_current < long_current:
+            signals.append("做空：短均线下穿长均线")
+        if short_current < long_current and current_kline.c < current_kline.o:
+            if current_intersections:
+                signals.append(
+                    f"做空：空头排列，阴线与 {'/'.join(current_intersections)} 均线相交"
+                )
+            below_emas = [
+                ema_type
+                for ema_type, values in ema_values.items()
+                if current_kline.h < values[-1]
+            ]
+            if below_emas and previous_intersections:
+                signals.append(
+                    f"做空：空头排列，阴线最高价在 {'/'.join(below_emas)} 均线下方，"
+                    f"上一根 K 线与 {'/'.join(previous_intersections)} 均线相交"
+                )
+
+    if not signals:
+        return None
+    return {
+        "code": code,
+        "msg": (
+            f"{cd.get_frequency()} 自适应 EMA"
+            f"（短 EMA{ema_params['short']}={short_current:.2f}，"
+            f"长 EMA{ema_params['long']}={long_current:.2f}）：" + "；".join(signals)
+        ),
+    }
+
+
+def xg_single_cmcm(
+    code: str, mk_datas: MarketDatas, opt_type: list = []
+) -> None | dict:
+    """
+    超买超卖指标的最新 K 线出现买点或卖点。
+
+    买点：前一周期 A<20，当前 A 上升，且 GL 上穿 19.5。
+    卖点：前一周期 A>50，当前 A 下降，且 GL 下穿 19.5。
+    周期：单周期
+    适用市场：沪深A股
+    作者：WX
+    """
+    opt_type = opt_type or ["long"]
+    cd = mk_datas.get_cl_data(code, mk_datas.frequencys[0])
+    src_klines = cd.get_src_klines()
+    if len(src_klines) < 16:
+        return None
+
+    a, gl = cal_cmcm(src_klines)
+    if not np.all(np.isfinite([a[-2], a[-1], gl[-2], gl[-1]])):
+        return None
+
+    signals = []
+    if (
+        "long" in opt_type
+        and a[-2] < 20
+        and a[-1] > a[-2]
+        and gl[-2] < 19.5
+        and gl[-1] >= 19.5
+    ):
+        signals.append("买点")
+    if (
+        "short" in opt_type
+        and a[-2] > 50
+        and a[-1] < a[-2]
+        and gl[-2] > 19.5
+        and gl[-1] <= 19.5
+    ):
+        signals.append("卖点")
+
+    if not signals:
+        return None
+    return {
+        "code": code,
+        "msg": (
+            f"{cd.get_frequency()} 超买超卖{'/'.join(signals)}："
+            f"A {a[-2]:.2f} -> {a[-1]:.2f}，"
+            f"GL {gl[-2]:.2f} -> {gl[-1]:.2f}"
+        ),
+    }
+
+
 def xg_single_bi_1buy_next_l3buy_mmd(
     code: str, mk_datas: MarketDatas, opt_type: list = []
 ):
@@ -946,17 +1157,46 @@ def xg_single_xd23mmd_bi3mmd(
 
 
 if __name__ == "__main__":
+    from tqdm.auto import tqdm
+
     from chanlun.cl_utils import query_cl_chart_config
     from chanlun.exchange.exchange_tdx import ExchangeTDX
     from chanlun.trader.online_market_datas import OnlineMarketDatas
+    from chanlun.zixuan import ZiXuan
 
     market = "a"
-    code = "SZ.000017"
     freqs = ["d"]
+    zx = ZiXuan(market)
+    zx_group = "选股测试"
+    zx.add_zx_group(zx_group)
+    zx.clear_zx_stocks(zx_group)
 
     ex = ExchangeTDX()
-    cl_config = query_cl_chart_config(market, code)
+    cl_config = query_cl_chart_config(market, "SH.000001")
     mkd = OnlineMarketDatas(market, freqs, ex, cl_config)
 
-    res = xg_single_xd_zs_nei_3mmds(code, mkd, opt_type=["long", "short"])
-    print(res)
+    run_codes = ex.all_stocks()
+    run_codes = [
+        _s["code"] for _s in run_codes if _s["code"][0:5] in ["SH.60", "SZ.00", "SZ.30"]
+    ]
+
+    buy_num = 0
+    sell_num = 0
+    for code in tqdm(run_codes):
+        try:
+            res = xg_single_cmcm(code, mkd, opt_type=["long", "short"])
+            if res is not None:
+                zx.add_stock(zx_group, code, None, memo=res["msg"])
+                if "买点" in res["msg"]:
+                    zx.color_stock(zx_group, code, "red")
+                    buy_num += 1
+                else:
+                    zx.color_stock(zx_group, code, "green")
+                    sell_num += 1
+                tqdm.write(f"{code}, {res['msg']}")
+        except Exception as e:  # noqa: BLE001
+            tqdm.write(f"{code}, {e}")
+
+    print(f"buy_num: {buy_num}, sell_num: {sell_num}")
+
+    print("Done")
