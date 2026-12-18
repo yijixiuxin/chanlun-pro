@@ -285,6 +285,7 @@ const BacktestApp = {
   adaptiveEmaParams: {},
   adaptiveEmaPending: {},
   adaptiveEmaTimers: { small: null, high: null },
+  adaptiveEmaRegionListener: null,
 
   // 交易状态
   capital: BT_CONFIG.INITIAL_CAPITAL,
@@ -294,6 +295,19 @@ const BacktestApp = {
 
   init() {
     this.bindEvents();
+    if (!this.adaptiveEmaRegionListener) {
+      this.adaptiveEmaRegionListener = event => {
+        const key = event.detail.key;
+        setTimeout(() => {
+          this.syncAdaptiveEmaRegion("small", key);
+          this.syncAdaptiveEmaRegion("high", key);
+        }, 0);
+      };
+      window.addEventListener(
+        TvIdxChanlunAdaptiveEMA.regionEvent,
+        this.adaptiveEmaRegionListener
+      );
+    }
 
     const self = this;
     $.post("/backtest/start", function (res) {
@@ -383,6 +397,7 @@ const BacktestApp = {
     const self = this;
     this.widgetSmall.onChartReady(() => {
       self.chartSmall = self.widgetSmall.activeChart();
+      self.syncAdaptiveEmaRegion("small");
       self.debouncedDraw.small = btDebounce(() => self.drawChanlun("small"), BT_CONFIG.DRAW_DEBOUNCE_MS);
       self.chartSmall.onDataLoaded().subscribe(null, () => self.debouncedDraw.small());
       self.chartSmall.onVisibleRangeChanged().subscribe(null, () => self.debouncedDraw.small());
@@ -390,6 +405,7 @@ const BacktestApp = {
     });
     this.widgetHigh.onChartReady(() => {
       self.chartHigh = self.widgetHigh.activeChart();
+      self.syncAdaptiveEmaRegion("high");
       self.debouncedDraw.high = btDebounce(() => self.drawChanlun("high"), BT_CONFIG.DRAW_DEBOUNCE_MS);
       self.chartHigh.onDataLoaded().subscribe(null, () => self.debouncedDraw.high());
       self.chartHigh.onVisibleRangeChanged().subscribe(null, () => self.debouncedDraw.high());
@@ -735,6 +751,20 @@ const BacktestApp = {
     });
   },
 
+  syncAdaptiveEmaRegion(chartKey, expectedKey) {
+    const chart = chartKey === "small" ? this.chartSmall : this.chartHigh;
+    const widget = chartKey === "small" ? this.widgetSmall : this.widgetHigh;
+    const symbolInterval = widget && widget.symbolInterval();
+    if (!chart || !symbolInterval) return;
+    const ticker = chart.symbolExt()?.ticker || symbolInterval.symbol;
+    const dataKey = `${ticker}_${symbolInterval.interval}`;
+    if (expectedKey && expectedKey !== dataKey) return;
+    const study = (chart.getAllStudies() || []).find(
+      item => item.name === BT_ADAPTIVE_EMA_STUDY_NAME
+    );
+    TvIdxChanlunAdaptiveEMA.syncChart(chart, dataKey, study ? study.id : null);
+  },
+
   // === 缠论绘制（参照 charts.js 的 draw_chanlun / drawChartElements 模式） ===
 
   // 初始化图表容器
@@ -947,6 +977,7 @@ const BacktestApp = {
   drawChanlun(chartKey) {
     this.drawChartElements(chartKey);
     this.syncAdaptiveEmaParams(chartKey);
+    this.syncAdaptiveEmaRegion(chartKey);
   },
 
   setReplaySpeed(value) {

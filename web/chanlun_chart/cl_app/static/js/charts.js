@@ -180,6 +180,14 @@ class ChartManager {
     this.chart = null;
     this.save_load_adapter = null;
     this.debouncedDrawChanlun = debounce(() => this.draw_chanlun(), 1000);
+    this.adaptive_ema_region_listener = (event) => {
+      const key = event.detail.key;
+      setTimeout(() => this.syncAdaptiveEmaRegion(key), 0);
+    };
+    window.addEventListener(
+      TvIdxChanlunAdaptiveEMA.regionEvent,
+      this.adaptive_ema_region_listener
+    );
   }
 
   // 初始化图表
@@ -359,6 +367,7 @@ class ChartManager {
         console.error("Failed to get active chart");
         return;
       }
+      this.syncAdaptiveEmaRegion();
 
       // 订阅事件
       this.chart
@@ -689,6 +698,24 @@ class ChartManager {
     });
   }
 
+  // 同步最后一个三均线交叉区域的水平射线
+  syncAdaptiveEmaRegion(expectedKey) {
+    const chart = this.chart;
+    const symbolInterval = this.widget?.symbolInterval();
+    if (!chart || !symbolInterval) return;
+    const ticker = chart.symbolExt()?.ticker || symbolInterval.symbol;
+    const dataKey = `${ticker}_${symbolInterval.interval}`;
+    if (expectedKey && expectedKey !== dataKey) return;
+    const study = (chart.getAllStudies() || []).find(
+      (item) => item.name === ADAPTIVE_EMA_STUDY_NAME
+    );
+    TvIdxChanlunAdaptiveEMA.syncChart(
+      chart,
+      dataKey,
+      study ? study.id : null
+    );
+  }
+
   // 绘制图表元素
   drawChartElements(chartData) {
     const { symbolKey, barsResult, from } = chartData;
@@ -882,6 +909,7 @@ class ChartManager {
     this.drawChartElements(chartData);
     // 同步自定义“缠论自适应EMA”指标参数
     this.syncAdaptiveEmaParams();
+    this.syncAdaptiveEmaRegion();
 
     const code_end = performance.now();
     console.log(
