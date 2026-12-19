@@ -1,6 +1,6 @@
 # 掘金量化(gm) 独立环境依赖清单
 #
-# 用途：只服务于 script\crontab\reboot_sync_gm_a_klines.py 与 script\crontab\reboot_sync_gm_futures_klines.py
+# 用途：只服务于 script\crontab\reboot_sync_gm_futures_klines.py 与 script\crontab\reboot_sync_gm_a_klines.py
 #
 # 创建方式（在项目根目录执行）：
 #   uv venv .venv-gm --python 3.11
@@ -15,18 +15,18 @@
 # 本文件已验证可用的解析结果（2026-09-21）：
 #   python 3.11.11 / gm 3.0.186 / protobuf 3.20.3 / pandas 1.5.3 / numpy 1.26.4
 #   tzdata 2023.3 / akshare 1.18.21 / scipy 1.17.1 / sqlalchemy 2.0.54 / pymysql 1.2.3
-#   easy-tdx 1.4.3(--no-deps，避免与 gm 的 pandas/tzdata 约束冲突) / ta-lib 0.8.0(本地 wheel) / tqdm 4.70.1
+#   pytdx 1.72.post2(本地 wheel) / ta-lib 0.8.0(本地 wheel) / tqdm 4.70.1
 
 # ---- 掘金 SDK ----
 # 必须 >=3.0.115：3.0.114 只带 c_sdk.cp36-win_amd64.pyd，在 Python 3.11 下无法被加载，
 # 会报 ModuleNotFoundError: No module named 'gm.csdk.c_sdk'（即本次拆环境的原因）
-gm==3.0.186
+gm==3.0.194
 
 # ---- gm 的硬性版本约束（不可放宽，放宽即与主环境冲突）----
-protobuf<4.0,>=3.12.2
-pandas<2.0
-numpy<2.0
-tzdata<=2023.3
+# protobuf<4.0,>=3.12.2
+# pandas<2.0
+# numpy<2.0
+# tzdata<=2023.3
 
 # ---- 两个同步脚本自身 / 经 chanlun 间接依赖的库 ----
 akshare
@@ -42,4 +42,6 @@ tzlocal
 requests
 
 # ---- 本地 wheel（与主项目保持一致）----
+# easy_tdx 1.4.3 的元数据要求 pandas>=2 / tzdata>=2024.1，与 gm 的约束冲突，
+# 会让解析器回退到不兼容 Python 3.11 的 gm 3.0.114，因此须按上方命令单独 --no-deps 安装。
 package/ta_lib-0.8.0-cp311-cp311-win_amd64.whl

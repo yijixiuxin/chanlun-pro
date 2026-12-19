@@ -32,6 +32,10 @@ class ExchangeTDX(Exchange):
 
     g_all_stocks = []
 
+    # 对外代码与 easy_tdx 请求代码的对照修正表
+    tdx_code_maps = {"SH.000001": "SH.999999"}
+    tdx_display_code_maps = {tdx: display for display, tdx in tdx_code_maps.items()}
+
     def __init__(self):
         # super().__init__()
 
@@ -133,6 +137,8 @@ class ExchangeTDX(Exchange):
                     if _type in ["bond_cn", "undefined", "stockB_cn"]:
                         continue
                     code = f"{sse}.{code}"
+                    # 通达信返回的上证指数代码为 999999，对外统一使用 000001
+                    code = self.tdx_display_code_maps.get(code, code)
                     if code in __codes:
                         continue
                     __codes.append(code)
@@ -162,10 +168,8 @@ class ExchangeTDX(Exchange):
         """
         转换为 tdx 对应的代码
         """
-        # 富途代码对 tdx 代码的对照修正表
-        tdx_code_maps = {"SH.000001": "SH.999999"}
-        if code in tdx_code_maps:
-            code = tdx_code_maps[code]
+        # 统一使用对外代码（如 SH.000001）查询股票类型
+        code = self.tdx_display_code_maps.get(code, code)
 
         market = code[:3]
         if market == "SH.":
@@ -183,6 +187,9 @@ class ExchangeTDX(Exchange):
             all_stocks = self.all_stocks()
             stock = [_s for _s in all_stocks if _s["code"] == code]
             _type = stock[0]["type"] if stock else None
+
+        # 转换为 easy_tdx 请求代码（上证指数为 SH.999999）
+        code = self.tdx_code_maps.get(code, code)
         return market, code[-6:], _type
 
     @retry(
@@ -726,6 +733,9 @@ if __name__ == "__main__":
     ex = ExchangeTDX()
     all_stocks = ex.all_stocks()
     print(len(all_stocks))
+    for _s in all_stocks:
+        if _s["code"] == "SH.000001":
+            print(_s)
 
     # etf_codes = [_s["code"] for _s in all_stocks if _s["type"] == "etf_cn"]
 
@@ -737,10 +747,10 @@ if __name__ == "__main__":
     # print("use time : ", time.time() - s_time)
     # 207735
     #
-    klines = ex.klines("SH.561330", "1m")
+    klines = ex.klines("SH.000001", "1m")
     print(klines.tail(20))
 
-    ticks = ex.ticks(["SH.561330"])
+    ticks = ex.ticks(["SH.000001"])
     print(ticks)
 
     # stock = ex.stock_info("SH.512800")
