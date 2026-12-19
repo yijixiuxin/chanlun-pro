@@ -756,8 +756,7 @@ const BacktestApp = {
     const widget = chartKey === "small" ? this.widgetSmall : this.widgetHigh;
     const symbolInterval = widget && widget.symbolInterval();
     if (!chart || !symbolInterval) return;
-    const ticker = chart.symbolExt()?.ticker || symbolInterval.symbol;
-    const dataKey = `${ticker}_${symbolInterval.interval}`;
+    const dataKey = `${chartKey}_${symbolInterval.interval}`;
     if (expectedKey && expectedKey !== dataKey) return;
     const study = (chart.getAllStudies() || []).find(
       item => item.name === BT_ADAPTIVE_EMA_STUDY_NAME

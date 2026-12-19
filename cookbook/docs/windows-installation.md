@@ -39,7 +39,7 @@ https://gitee.com/wang-student/chanlun-pro/raw/master/AI-INSTALL.md
 
 > Python 版本支持 3.11 3.12 3.13 3.14 ，不然运行会报 RuntimeError 错误  
 
-> ### pytdx 必须使用项目目录 package 下提供的包进行安装
+> ### 行情接口已切换为 easy_tdx，使用 uv sync 安装依赖
 
 
 ## 加作者微信，获取授权许可文件，并放置在项目中的 `src/pyarmor_runtime_005445` 目录下
@@ -113,7 +113,7 @@ UV 和 Conda 任选一个自己喜欢的就行
 
       # PIP 安装项目依赖包
       pip3 config set global.index-url https://mirrors.aliyun.com/pypi/simple/
-      pip3 install package/pytdx-1.72r2-py3-none-any.whl
+      pip3 install package/easy_tdx-1.4.3-py3-none-any.whl
       pip3 install package/ta_lib-0.8.0-cp311-cp311-win_amd64.whl
       pip3 install -r requirements.txt
 

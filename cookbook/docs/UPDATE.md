@@ -5,6 +5,12 @@
 
 ---
 
+
+### 2027-01-01
+
+* 切换 easy-tdx 连接通达信行情
+
+
 ### 2026-12-13
 
 * 新增 “缠论自适应EMA” 指标，自动计算最优的适合当前股票、周期的长短EMA均线参数；
@@ -836,10 +842,7 @@ ALTER TABLE `cl_alert_task`
 * 股票列表通过 通达信 获取
 * 增加股票行情获取条数，原来 800 条增加到现在的 2400 条
 
-> 需要重新安装 pytdx 包   
-> pip3 uninstall pytdx   
-> pip3 install wheel   
-> pip3 install package/pytdx-1.72r2-py3-none-any.whl
+> 当前版本已改用 easy_tdx，依赖安装请按最新安装文档执行。
 
 ## 2022-03-18
 

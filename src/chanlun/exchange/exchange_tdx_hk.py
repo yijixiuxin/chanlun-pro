@@ -1,13 +1,12 @@
 import datetime
 import time
 import traceback
-from typing import Dict, List, Union
+from contextlib import nullcontext
 
 import akshare as ak
 import pandas as pd
 import pytz
-from pytdx.errors import TdxConnectionError
-from pytdx.exhq import TdxExHq_API
+from easy_tdx.exceptions import TdxConnectionError
 from tenacity import retry, retry_if_result, stop_after_attempt, wait_random
 
 from chanlun import fun
@@ -17,6 +16,7 @@ from chanlun.db import db
 from chanlun.exchange.exchange import Exchange, Tick
 from chanlun.file_db import FileCacheDB
 from chanlun.tools import tdx_best_ip as best_ip
+from chanlun.tools.easy_tdx_client import EasyMacExClient, get_ex_quotes
 
 
 @fun.singleton
@@ -38,26 +38,26 @@ class ExchangeTDXHK(Exchange):
 
         try:
             # 选择最优的服务器，并保存到 cache 中
-            self.connect_info = db.cache_get("tdxex_connect_ip")
+            self.connect_info = db.cache_get("easy_tdxex_connect_ip")
             if self.connect_info is None:
                 self.connect_info = self.reset_tdx_ip()
+            else:
+                self._connect_client()
                 # print(f"最优服务器：{self.connect_info}")
 
             # 初始化，映射交易所代码
             self.market_maps = {}
             while True:
                 try:
-                    client = TdxExHq_API(raise_exception=True, auto_retry=True)
-                    with client.connect(
-                        self.connect_info["ip"], self.connect_info["port"]
-                    ):
+                    client = self.client
+                    with nullcontext(self.client) as client:
                         all_markets = client.get_markets()
                         for _m in all_markets:
-                            if _m["category"] == 2:
-                                self.market_maps[_m["short_name"]] = {
-                                    "market": _m["market"],
-                                    "category": _m["category"],
-                                    "name": _m["name"],
+                            if _m.category == 2:
+                                self.market_maps[_m.short_name] = {
+                                    "market": _m.market,
+                                    "category": _m.category,
+                                    "name": _m.name,
                                 }
                     break
                 except TdxConnectionError:
@@ -72,9 +72,19 @@ class ExchangeTDXHK(Exchange):
         """
         connect_info = best_ip.select_best_ip("future")
         connect_info = {"ip": connect_info["ip"], "port": int(connect_info["port"])}
-        db.cache_set("tdxex_connect_ip", connect_info)
+        db.cache_set("easy_tdxex_connect_ip", connect_info)
         self.connect_info = connect_info
+        self._connect_client()
         return connect_info
+
+    def _connect_client(self):
+        client = getattr(self, "client", None)
+        if client is not None:
+            client.close()
+        self.client = EasyMacExClient(
+            self.connect_info["ip"], self.connect_info["port"]
+        )
+        self.client.connect()
 
     def default_code(self):
         return "KH.00700"
@@ -101,29 +111,26 @@ class ExchangeTDXHK(Exchange):
             return self.g_all_stocks
 
         __all_stocks = []
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-            start_i = 0
-            count = 1000
-            market_map_short_names = {
-                _m_i["market"]: _m_s for _m_s, _m_i in self.market_maps.items()
-            }
-            while True:
-                instruments = client.get_instrument_info(start_i, count)
-                for _i in instruments:
-                    if _i["category"] != 2:
-                        continue
-                    if _i["market"] not in market_map_short_names.keys():
-                        continue
-                    __all_stocks.append(
-                        {
-                            "code": f"{market_map_short_names[_i['market']]}.{_i['code']}",
-                            "name": _i["name"],
-                        }
+        client = self.client
+        with nullcontext(self.client) as client:
+            for short_name, market_info in self.market_maps.items():
+                start = 0
+                while True:
+                    instruments = client.goods_list(
+                        market_info["market"], start=start, count=1000
                     )
-                start_i += count
-                if len(instruments) < count:
-                    break
+                    for _i in instruments.to_dict("records"):
+                        if _i["category"] != 2:
+                            continue
+                        __all_stocks.append(
+                            {
+                                "code": f"{short_name}.{_i['code']}",
+                                "name": _i["name"],
+                            }
+                        )
+                    start += len(instruments)
+                    if len(instruments) < 1000:
+                        break
 
         self.g_all_stocks = __all_stocks
         # print(f"香港获取数量：{len(self.g_all_stocks)}")
@@ -150,7 +157,7 @@ class ExchangeTDXHK(Exchange):
         start_date: str = None,
         end_date: str = None,
         args=None,
-    ) -> Union[pd.DataFrame, None]:
+    ) -> pd.DataFrame | None:
         """
         通达信，不支持按照时间查找
         """
@@ -166,7 +173,7 @@ class ExchangeTDXHK(Exchange):
             "q": 10,
             "m": 6,
             "w": 5,
-            "d": 9,
+            "d": 4,
             "60m": 3,
             "30m": 2,
             "15m": 1,
@@ -180,23 +187,21 @@ class ExchangeTDXHK(Exchange):
 
         # _time_s = time.time()
         try:
-            client = TdxExHq_API(raise_exception=True, auto_retry=True)
-            with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+            client = self.client
+            with nullcontext(self.client) as client:
                 klines_df: pd.DataFrame = self.fdb.get_tdx_klines(
-                    Market.HK.value, code, frequency
+                    Market.HK.value, f"easy_tdx_v2_{code}", frequency
                 )
                 if klines_df is None:
                     # 获取 8*700 = 5600 条数据
                     klines_df = pd.concat(
                         [
-                            client.to_df(
-                                client.get_instrument_bars(
-                                    frequency_map[frequency],
-                                    market,
-                                    tdx_code,
-                                    (i - 1) * 700,
-                                    700,
-                                )
+                            client.goods_kline(
+                                market,
+                                tdx_code,
+                                frequency_map[frequency],
+                                (i - 1) * 700,
+                                700,
                             )
                             for i in range(1, args["pages"] + 1)
                         ],
@@ -208,14 +213,12 @@ class ExchangeTDXHK(Exchange):
                 else:
                     for i in range(1, args["pages"] + 1):
                         # print(f'{code} 使用缓存，更新获取第 {i} 页')
-                        _ks = client.to_df(
-                            client.get_instrument_bars(
-                                frequency_map[frequency],
-                                market,
-                                tdx_code,
-                                (i - 1) * 700,
-                                700,
-                            )
+                        _ks = client.goods_kline(
+                            market,
+                            tdx_code,
+                            frequency_map[frequency],
+                            (i - 1) * 700,
+                            700,
                         )
                         _ks.loc[:, "date"] = pd.to_datetime(_ks["datetime"])
                         _ks.sort_values("date", inplace=True)
@@ -230,7 +233,9 @@ class ExchangeTDXHK(Exchange):
             klines_df = klines_df.drop_duplicates(["date"], keep="last").sort_values(
                 "date"
             )
-            self.fdb.save_tdx_klines(Market.HK.value, code, frequency, klines_df)
+            self.fdb.save_tdx_klines(
+                Market.HK.value, f"easy_tdx_v2_{code}", frequency, klines_df
+            )
 
             klines_df.loc[:, "date"] = klines_df["date"].dt.tz_localize(self.tz)
             klines_df = klines_df.sort_values("date")
@@ -247,13 +252,13 @@ class ExchangeTDXHK(Exchange):
             self.reset_tdx_ip()
 
         except Exception as e:
-            print(f"获取行情异常 {code} Exception ：{str(e)}")
+            print(f"获取行情异常 {code} Exception ：{e!s}")
         finally:
             pass
             # print(f'请求行情用时：{time.time() - _s_time}')
         return None
 
-    def stock_info(self, code: str) -> Union[Dict, None]:
+    def stock_info(self, code: str) -> dict | None:
         """
         获取股票名称
         """
@@ -263,23 +268,15 @@ class ExchangeTDXHK(Exchange):
             return None
         return {"code": stock[0]["code"], "name": stock[0]["name"]}
 
-    def ticks(self, codes: List[str]) -> Dict[str, Tick]:
+    def ticks(self, codes: list[str]) -> dict[str, Tick]:
         ticks = {}
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+        client = self.client
+        with nullcontext(self.client) as client:
             for _code in codes:
                 _market, _tdx_code = self.to_tdx_code(_code)
                 if _market is None:
                     continue
-                _quote = client.get_instrument_quote(_market, _tdx_code)
-                # OrderedDict(
-                #     [('market', 1), ('code', '00700'), ('pre_close', 362.8000183105469), ('open', 372.20001220703125),
-                #      ('high', 374.8000183105469), ('low', 364.4000244140625), ('price', 367.6000061035156),
-                #      ('kaicang', 0), ('zongliang', 17784504), ('xianliang', 1189500), ('neipan', 8892299),
-                #      ('waipan', 8892205), ('chicang', 0), ('bid1', 0.0), ('bid2', 0.0), ('bid3', 0.0), ('bid4', 0.0),
-                #      ('bid5', 0.0), ('bid_vol1', 0), ('bid_vol2', 0), ('bid_vol3', 0), ('bid_vol4', 0), ('bid_vol5', 0),
-                #      ('ask1', 0.0), ('ask2', 0.0), ('ask3', 0.0), ('ask4', 0.0), ('ask5', 0.0), ('ask_vol1', 0),
-                #      ('ask_vol2', 0), ('ask_vol3', 0), ('ask_vol4', 0), ('ask_vol5', 0)])
+                _quote = get_ex_quotes(client, [(_market, _tdx_code)])
                 if len(_quote) > 0:
                     _quote = _quote[0]
                     ticks[_code] = Tick(
@@ -366,31 +363,31 @@ class ExchangeTDXHK(Exchange):
         return dt.replace(hour=16, minute=0)
 
     def balance(self):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def positions(self, code: str = ""):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def order(self, code: str, o_type: str, amount: float, args=None):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def stock_owner_plate(self, code: str):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def plate_stocks(self, code: str):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
 
 if __name__ == "__main__":
     ex = ExchangeTDXHK()
-    # stocks = ex.all_stocks()
-    # print(len(stocks))
+    stocks = ex.all_stocks()
+    print(len(stocks))
     # print(stocks)
     #
     # print(ex.to_tdx_code('KH.00700'))
     #
-    klines = ex.klines("KH.09618", "d")
+    klines = ex.klines("KH.09618", "1m")
     print(klines.tail(20))
 
-    # ticks = ex.ticks(['KH.00700'])
-    # print(ticks)
+    ticks = ex.ticks(["KH.00700"])
+    print(ticks)

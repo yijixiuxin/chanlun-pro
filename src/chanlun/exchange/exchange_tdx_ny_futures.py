@@ -1,11 +1,10 @@
 import datetime
 import traceback
-from typing import Dict, List, Union
+from contextlib import nullcontext
 
 import pandas as pd
 import pytz
-from pytdx.errors import TdxConnectionError
-from pytdx.exhq import TdxExHq_API
+from easy_tdx.exceptions import TdxConnectionError
 from tenacity import retry, retry_if_result, stop_after_attempt, wait_random
 
 from chanlun import fun
@@ -14,6 +13,11 @@ from chanlun.db import db
 from chanlun.exchange.exchange import Exchange, Tick
 from chanlun.file_db import FileCacheDB
 from chanlun.tools import tdx_best_ip as best_ip
+from chanlun.tools.easy_tdx_client import (
+    EasyMacExClient,
+    get_ex_quotes,
+    iter_ex_quotes,
+)
 
 
 @fun.singleton
@@ -35,26 +39,26 @@ class ExchangeTDXNYFutures(Exchange):
 
         try:
             # 选择最优的服务器，并保存到 cache 中
-            self.connect_info = db.cache_get("tdxex_connect_ip")
+            self.connect_info = db.cache_get("easy_tdxex_connect_ip")
             if self.connect_info is None:
                 self.connect_info = self.reset_tdx_ip()
+            else:
+                self._connect_client()
                 # print(f"TDXEX 最优服务器：{self.connect_info}")
 
             # 初始化，映射交易所代码
             self.market_maps = {}
             while True:
                 try:
-                    client = TdxExHq_API(raise_exception=True, auto_retry=True)
-                    with client.connect(
-                        self.connect_info["ip"], self.connect_info["port"]
-                    ):
+                    client = self.client
+                    with nullcontext(self.client) as client:
                         all_markets = client.get_markets()
                         for _m in all_markets:
-                            if _m["category"] == 3 and _m["market"] in [16, 17]:
-                                self.market_maps[_m["short_name"]] = {
-                                    "market": _m["market"],
-                                    "category": _m["category"],
-                                    "name": _m["name"],
+                            if _m.category == 3 and _m.market in [16, 17]:
+                                self.market_maps[_m.short_name] = {
+                                    "market": _m.market,
+                                    "category": _m.category,
+                                    "name": _m.name,
                                 }
                     break
                 except TdxConnectionError:
@@ -69,9 +73,19 @@ class ExchangeTDXNYFutures(Exchange):
         """
         connect_info = best_ip.select_best_ip("future")
         connect_info = {"ip": connect_info["ip"], "port": int(connect_info["port"])}
-        db.cache_set("tdxex_connect_ip", connect_info)
+        db.cache_set("easy_tdxex_connect_ip", connect_info)
         self.connect_info = connect_info
+        self._connect_client()
         return connect_info
+
+    def _connect_client(self):
+        client = getattr(self, "client", None)
+        if client is not None:
+            client.close()
+        self.client = EasyMacExClient(
+            self.connect_info["ip"], self.connect_info["port"]
+        )
+        self.client.connect()
 
     def default_code(self):
         return "CO.GC00W"
@@ -97,31 +111,26 @@ class ExchangeTDXNYFutures(Exchange):
             return self.g_all_stocks
 
         __all_stocks = []
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-            start_i = 0
-            count = 1000
-            market_map_short_names = {
-                _m_i["market"]: _m_s for _m_s, _m_i in self.market_maps.items()
-            }
-            while True:
-                instruments = client.get_instrument_info(start_i, count)
-                for _i in instruments:
-                    if (
-                        _i["category"] != 3
-                        or _i["market"] not in market_map_short_names.keys()
-                    ):
-                        continue
-
-                    __all_stocks.append(
-                        {
-                            "code": f"{market_map_short_names[_i['market']]}.{_i['code']}",
-                            "name": _i["name"],
-                        }
+        client = self.client
+        with nullcontext(self.client) as client:
+            for short_name, market_info in self.market_maps.items():
+                start = 0
+                while True:
+                    instruments = client.goods_list(
+                        market_info["market"], start=start, count=1000
                     )
-                start_i += count
-                if len(instruments) < count:
-                    break
+                    for _i in instruments.to_dict("records"):
+                        if _i["category"] != 3:
+                            continue
+                        __all_stocks.append(
+                            {
+                                "code": f"{short_name}.{_i['code']}",
+                                "name": _i["name"],
+                            }
+                        )
+                    start += len(instruments)
+                    if len(instruments) < 1000:
+                        break
 
         # 获取 tick ，如果没有tick 的，则不显示code
         ticks = self.all_ticks()
@@ -153,7 +162,7 @@ class ExchangeTDXNYFutures(Exchange):
         start_date: str = None,
         end_date: str = None,
         args=None,
-    ) -> Union[pd.DataFrame, None]:
+    ) -> pd.DataFrame | None:
         """
         通达信，不支持按照时间查找
         """
@@ -169,7 +178,7 @@ class ExchangeTDXNYFutures(Exchange):
             "q": 10,
             "m": 6,
             "w": 5,
-            "d": 9,
+            "d": 4,
             "60m": 3,
             "30m": 2,
             "15m": 1,
@@ -183,23 +192,21 @@ class ExchangeTDXNYFutures(Exchange):
 
         # _time_s = time.time()
         try:
-            client = TdxExHq_API(raise_exception=True, auto_retry=True)
-            with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+            client = self.client
+            with nullcontext(self.client) as client:
                 klines: pd.DataFrame = self.fdb.get_tdx_klines(
-                    Market.NY_FUTURES.value, code, frequency
+                    Market.NY_FUTURES.value, f"easy_tdx_v2_{code}", frequency
                 )
                 if klines is None:
                     # 获取 8*700 = 5600 条数据
                     klines = pd.concat(
                         [
-                            client.to_df(
-                                client.get_instrument_bars(
-                                    frequency_map[frequency],
-                                    market,
-                                    tdx_code,
-                                    (i - 1) * 700,
-                                    700,
-                                )
+                            client.goods_kline(
+                                market,
+                                tdx_code,
+                                frequency_map[frequency],
+                                (i - 1) * 700,
+                                700,
                             )
                             for i in range(1, args["pages"] + 1)
                         ],
@@ -216,14 +223,12 @@ class ExchangeTDXNYFutures(Exchange):
                 else:
                     for i in range(1, args["pages"] + 1):
                         # print(f'{code} 使用缓存，更新获取第 {i} 页')
-                        _ks = client.to_df(
-                            client.get_instrument_bars(
-                                frequency_map[frequency],
-                                market,
-                                tdx_code,
-                                (i - 1) * 700,
-                                700,
-                            )
+                        _ks = client.goods_kline(
+                            market,
+                            tdx_code,
+                            frequency_map[frequency],
+                            (i - 1) * 700,
+                            700,
                         )
                         _ks.loc[:, "date"] = pd.to_datetime(_ks["datetime"])
                         _ks["date"] = _ks.apply(
@@ -239,10 +244,12 @@ class ExchangeTDXNYFutures(Exchange):
 
             # 删除重复数据
             klines = klines.drop_duplicates(["date"], keep="last").sort_values("date")
-            self.fdb.save_tdx_klines(Market.NY_FUTURES.value, code, frequency, klines)
+            self.fdb.save_tdx_klines(
+                Market.NY_FUTURES.value, f"easy_tdx_v2_{code}", frequency, klines
+            )
 
             klines.loc[:, "code"] = code
-            klines.loc[:, "volume"] = klines["trade"]
+            klines.loc[:, "volume"] = klines["vol"]
             klines.loc[:, "date"] = pd.to_datetime(klines["date"]).dt.tz_localize(
                 self.tz
             )
@@ -258,7 +265,7 @@ class ExchangeTDXNYFutures(Exchange):
         except TdxConnectionError:
             self.reset_tdx_ip()
         except Exception as e:
-            print(f"获取行情异常 {code} Exception ：{str(e)}")
+            print(f"获取行情异常 {code} Exception ：{e!s}")
             traceback.print_exc()
         finally:
             pass
@@ -274,7 +281,7 @@ class ExchangeTDXNYFutures(Exchange):
             dt = dt + datetime.timedelta(days=1)
         return dt
 
-    def stock_info(self, code: str) -> Union[Dict, None]:
+    def stock_info(self, code: str) -> dict | None:
         """
         获取股票名称
         """
@@ -284,22 +291,15 @@ class ExchangeTDXNYFutures(Exchange):
             return None
         return {"code": stock[0]["code"], "name": stock[0]["name"]}
 
-    def ticks(self, codes: List[str]) -> Dict[str, Tick]:
+    def ticks(self, codes: list[str]) -> dict[str, Tick]:
         ticks = {}
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+        client = self.client
+        with nullcontext(self.client) as client:
             for _code in codes:
                 _market, _tdx_code = self.to_tdx_code(_code)
                 if _market is None:
                     continue
-                _quote = client.get_instrument_quote(_market, _tdx_code)
-                # [OrderedDict([('market', 1), ('code', 'FG2305'), ('pre_close', 1546.0), ('open', 1548.0),
-                # ('high', 1558.0), ('low', 1536.0), ('price', 1543.0), ('kaicang', 341886), ('zongliang', 367292),
-                # ('xianliang', 1), ('neipan', 192905), ('waipan', 174387), ('chicang', 993096), ('bid1', 1543.0),
-                # ('bid2', 0.0), ('bid3', 0.0), ('bid4', 0.0), ('bid5', 0.0), ('bid_vol1', 903), ('bid_vol2', 0),
-                # ('bid_vol3', 0), ('bid_vol4', 0), ('bid_vol5', 0), ('ask1', 1544.0), ('ask2', 0.0), ('ask3', 0.0),
-                # ('ask4', 0.0), ('ask5', 0.0), ('ask_vol1', 512), ('ask_vol2', 0), ('ask_vol3', 0), ('ask_vol4', 0),
-                # ('ask_vol5', 0)])]
+                _quote = get_ex_quotes(client, [(_market, _tdx_code)])
                 if len(_quote) > 0:
                     _quote = _quote[0]
                     ticks[_code] = Tick(
@@ -324,30 +324,12 @@ class ExchangeTDXNYFutures(Exchange):
                     )
         return ticks
 
-    def all_ticks(self) -> Dict[str, Tick]:
+    def all_ticks(self) -> dict[str, Tick]:
         ticks = {}
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+        client = self.client
+        with nullcontext(self.client) as client:
             for _name, _mc in self.market_maps.items():
-                _quotes = []
-                _req_start = 0
-                while True:
-                    _qs = client.get_instrument_quote_list(
-                        _mc["market"],
-                        _mc["category"],
-                        start=_req_start,
-                        count=_req_start + 80,
-                    )
-                    _quotes.extend(_qs)
-                    _req_start += 80
-                    if len(_qs) < 80:
-                        break
-                for _quote in _quotes:
-                    # OrderedDict([('market', 28), ('code', 'MA2509'),
-                    # ('BiShu', 10569), ('ZuoJie', 2262.0), ('JinKai', 2260.0), ('ZuiGao', 2266.0), ('ZuiDi', 2242.0), ('MaiChu', 2258.0), ('KaiCang', 262905),
-                    # ('ZongLiang', 254179), ('XianLiang', 2), ('ZongJinE', 5730089472.0), ('NeiPan', 128701), ('WaiPan', 125478),
-                    # ('ChiCangLiang', 674677), ('MaiRuJia', 2257.0), ('MaiRuLiang', 72), ('MaiChuJia', 2258.0), ('MaiChuLiang', 25)])
-
+                for _quote in iter_ex_quotes(client, _mc["market"]):
                     if _quote["MaiChu"] == 0.0 or _quote["ZongLiang"] == 0.0:
                         continue
 
@@ -403,8 +385,8 @@ class ExchangeTDXNYFutures(Exchange):
 if __name__ == "__main__":
     ex = ExchangeTDXNYFutures()
     # print(ex.market_maps)
-    # stocks = ex.all_stocks()
-    # print(len(stocks))
+    stocks = ex.all_stocks()
+    print(len(stocks))
 
     # for _s in stocks:
     #     print(_s["code"], _s["name"])
@@ -429,5 +411,6 @@ if __name__ == "__main__":
     print(len(klines))
     print(klines)
 
-    # ticks = ex.all_ticks()
-    # print(len(ticks))
+    ticks = ex.all_ticks()
+    print(len(ticks))
+    print(ticks["CO.GC00W"])

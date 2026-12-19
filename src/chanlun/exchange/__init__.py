@@ -32,10 +32,6 @@ def get_exchange(market: Market) -> Exchange:
             from chanlun.exchange.exchange_db import ExchangeDB
 
             g_exchange_obj[market.value] = ExchangeDB(Market.A.value)
-        elif config.EXCHANGE_A == "qmt":
-            from chanlun.exchange.exchange_qmt import ExchangeQMT
-
-            g_exchange_obj[market.value] = ExchangeQMT()
         elif config.EXCHANGE_A == "tdx_quant":
             from chanlun.exchange.exchange_tdx_quant import ExchangeTDXQuant
 

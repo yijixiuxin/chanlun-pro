@@ -19,6 +19,13 @@ var TvIdxChanlunAdaptiveEMA = (function () {
     state.rayIds = [];
   }
 
+  function copyPending(pending) {
+    return {
+      resistance: { ...pending.resistance },
+      support: { ...pending.support },
+    };
+  }
+
   return {
     regionEvent: REGION_EVENT,
     syncChart: function (chart, key, ownerStudyId) {
@@ -227,8 +234,7 @@ var TvIdxChanlunAdaptiveEMA = (function () {
           this._previous = null;
           this._pending = { resistance: {}, support: {} };
           this._lastRegion = null;
-          this._lastCalculation = "";
-          this._lastOutput = null;
+          this._lastBarState = null;
 
           this._updateCrossRegion = function (previous, current) {
             const pairs = [
@@ -298,11 +304,6 @@ var TvIdxChanlunAdaptiveEMA = (function () {
             const showCrossRegion = this._input(7);
             const time = PineJS.Std.time(context);
             const isLastBar = !!(context.symbol && context.symbol.isLastBar);
-            const calculationKey = [time, shortPeriod, longPeriod].join("_");
-            if (this._lastCalculation === calculationKey) {
-              if (isLastBar) publishRegion(dataKey, showCrossRegion ? this._lastRegion : null);
-              return this._lastOutput;
-            }
 
             const midPeriod = Math.round((shortPeriod + longPeriod) / 2);
             const c = context.new_var(PineJS.Std.close(context));
@@ -316,10 +317,25 @@ var TvIdxChanlunAdaptiveEMA = (function () {
               long: longValue,
             };
 
-            if (this._previous && current.time <= this._previous.time) {
-              this._previous = null;
-              this._pending = { resistance: {}, support: {} };
-              this._lastRegion = null;
+            if (
+              this._previous &&
+              current.time === this._previous.time &&
+              this._lastBarState
+            ) {
+              this._previous = this._lastBarState.previous;
+              this._pending = copyPending(this._lastBarState.pending);
+              this._lastRegion = this._lastBarState.lastRegion;
+            } else {
+              if (this._previous && current.time < this._previous.time) {
+                this._previous = null;
+                this._pending = { resistance: {}, support: {} };
+                this._lastRegion = null;
+              }
+              this._lastBarState = {
+                previous: this._previous,
+                pending: copyPending(this._pending),
+                lastRegion: this._lastRegion,
+              };
             }
             if (
               this._previous &&
@@ -333,10 +349,8 @@ var TvIdxChanlunAdaptiveEMA = (function () {
             }
 
             this._previous = current;
-            this._lastCalculation = calculationKey;
-            this._lastOutput = [shortValue, longValue, midValue];
             if (isLastBar) publishRegion(dataKey, showCrossRegion ? this._lastRegion : null);
-            return this._lastOutput;
+            return [shortValue, longValue, midValue];
           };
         },
       };

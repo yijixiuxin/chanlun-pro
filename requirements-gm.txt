@@ -5,6 +5,7 @@
 # 创建方式（在项目根目录执行）：
 #   uv venv .venv-gm --python 3.11
 #   uv pip install --python .venv-gm/Scripts/python.exe -r requirements-gm.txt
+#   uv pip install --python .venv-gm/Scripts/python.exe --no-deps package/easy_tdx-1.4.3-py3-none-any.whl
 #
 # 为什么必须独立环境：
 #   gm 官方元数据强制  protobuf<4.0 / pandas<2.0 / numpy<2.0 / tzdata<=2023.3
@@ -14,7 +15,7 @@
 # 本文件已验证可用的解析结果（2026-09-21）：
 #   python 3.11.11 / gm 3.0.186 / protobuf 3.20.3 / pandas 1.5.3 / numpy 1.26.4
 #   tzdata 2023.3 / akshare 1.18.21 / scipy 1.17.1 / sqlalchemy 2.0.54 / pymysql 1.2.3
-#   pytdx 1.72.post2(本地 wheel) / ta-lib 0.8.0(本地 wheel) / tqdm 4.70.1
+#   easy-tdx 1.4.3(--no-deps，避免与 gm 的 pandas/tzdata 约束冲突) / ta-lib 0.8.0(本地 wheel) / tqdm 4.70.1
 
 # ---- 掘金 SDK ----
 # 必须 >=3.0.115：3.0.114 只带 c_sdk.cp36-win_amd64.pyd，在 Python 3.11 下无法被加载，
@@ -41,5 +42,4 @@ tzlocal
 requests
 
 # ---- 本地 wheel（与主项目保持一致）----
-package/pytdx-1.72r2-py3-none-any.whl
 package/ta_lib-0.8.0-cp311-cp311-win_amd64.whl

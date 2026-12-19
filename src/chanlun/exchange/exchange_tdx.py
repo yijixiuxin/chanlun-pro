@@ -2,11 +2,14 @@ import copy
 import datetime
 import traceback
 import warnings
+from contextlib import nullcontext
 
 import pandas as pd
 import pytz
-from pytdx.errors import TdxConnectionError, TdxFunctionCallError
-from pytdx.hq import TdxHq_API
+from easy_tdx import MacClient
+from easy_tdx.client import TdxClient
+from easy_tdx.exceptions import TdxCommandError, TdxConnectionError, TdxDecodeError
+from easy_tdx.mac.enums import Category
 from tenacity import retry, retry_if_result, stop_after_attempt, wait_random
 
 from chanlun import fun
@@ -15,9 +18,10 @@ from chanlun.config import get_data_path
 from chanlun.db import db
 from chanlun.exchange.exchange import Exchange, Tick, convert_stock_kline_frequency
 from chanlun.exchange.stocks_bkgn import StocksBKGN
-from chanlun.exchange.tdx_a_codes import tdx_codes_by_bj, tdx_codes_by_error
+from chanlun.exchange.tdx_a_codes import tdx_codes_by_error
 from chanlun.file_db import FileCacheDB
 from chanlun.tools import tdx_best_ip as best_ip
+from chanlun.tools.easy_tdx_client import QUOTE_FIELDS
 
 
 @fun.singleton
@@ -33,13 +37,15 @@ class ExchangeTDX(Exchange):
 
         try:
             # 选择最优的服务器，并保存到 cache 中
-            self.connect_info = db.cache_get("tdx_connect_ip")
+            self.connect_info = db.cache_get("easy_tdx_connect_ip")
             # self.connect_info = None  # 手动重新选择最优服务器
             # self.connect_info = {"ip": "180.153.18.170", "port": 7709}  # 手动指定服务器
             if self.connect_info is None:
                 self.connect_info = self.reset_tdx_ip()
+            else:
+                self._connect_clients()
             # print(f"最优服务器：{self.connect_info}")
-        except Exception:
+        except Exception:  # noqa: BLE001
             print(traceback.format_exc())
             print("通达信 沪深行情接口初始化失败，沪深行情不可用")
 
@@ -58,9 +64,28 @@ class ExchangeTDX(Exchange):
         """
         connect_info = best_ip.select_best_ip("stock")
         connect_info = {"ip": connect_info["ip"], "port": int(connect_info["port"])}
-        db.cache_set("tdx_connect_ip", connect_info)
+        db.cache_set("easy_tdx_connect_ip", connect_info)
         self.connect_info = connect_info
+        self._connect_clients()
         return connect_info
+
+    def _connect_clients(self):
+        for client_name in ("mac_client", "tdx_client"):
+            client = getattr(self, client_name, None)
+            if client is not None:
+                client.close()
+        self.mac_client = MacClient(
+            self.connect_info["ip"],
+            self.connect_info["port"],
+            heartbeat_interval=0,
+        )
+        self.tdx_client = TdxClient(
+            self.connect_info["ip"],
+            self.connect_info["port"],
+            heartbeat_interval=0,
+        )
+        self.mac_client.connect()
+        self.tdx_client.connect()
 
     def default_code(self):
         return "SH.000001"
@@ -88,53 +113,41 @@ class ExchangeTDX(Exchange):
         __all_stocks = []
         __codes = []
         try:
-            for market in range(2):
-                client = TdxHq_API(raise_exception=True, auto_retry=True)
-                with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-                    count = client.get_security_count(market)
-                    data = pd.concat(
-                        [
-                            client.to_df(client.get_security_list(market, i * 1000))
-                            for i in range(int(count / 1000) + 1)
-                        ],
-                        axis=0,
-                        sort=False,
-                    )
-                    for _d in data.iterrows():
-                        code = _d[1]["code"]
-                        name = _d[1]["name"]
-                        sse = "SZ" if market == 0 else "SH"
+            categories = (
+                Category.A,
+                Category.ETF,
+                Category.LOF,
+                Category.ZS,
+                Category.BOARD_ALL,
+            )
+            for category in categories:
+                stocks = self.mac_client.get_stock_quotes_list(category, count=10000)
+                for stock in stocks.to_dict("records"):
+                    market = int(stock["market"])
+                    code = stock["code"]
+                    sse = {0: "SZ", 1: "SH", 2: "BJ"}[market]
+                    if market == 2:
+                        _type = "index_cn" if code.startswith("899") else "stock_cn"
+                    else:
                         _type = self.for_sz(code) if market == 0 else self.for_sh(code)
-                        if _type in ["bond_cn", "undefined", "stockB_cn"]:
-                            continue
-                        code = f"{sse}.{code!s}"
-                        if code in __codes:
-                            continue
-                        __codes.append(code)
-                        precision = 100 if _type == "stock_cn" else 1000
-                        __all_stocks.append(
-                            {
-                                "code": code,
-                                "name": name,
-                                "type": _type,
-                                "precision": precision,
-                            }
-                        )
+                    if _type in ["bond_cn", "undefined", "stockB_cn"]:
+                        continue
+                    code = f"{sse}.{code}"
+                    if code in __codes:
+                        continue
+                    __codes.append(code)
+                    __all_stocks.append(
+                        {
+                            "code": code,
+                            "name": stock["name"],
+                            "type": _type,
+                            "precision": 100 if _type == "stock_cn" else 1000,
+                        }
+                    )
         except TdxConnectionError:
             print("连接失败，重新选择最优服务器")
             self.reset_tdx_ip()
             return self.all_stocks()
-
-        # 添加北京A股的股票
-        for _c, _n in tdx_codes_by_bj.items():
-            __all_stocks.append(
-                {
-                    "code": _c,
-                    "name": _n,
-                    "type": "stock_cn",
-                    "precision": 100,
-                }
-            )
 
         # 错误的代码过滤
         __all_stocks = [
@@ -164,8 +177,8 @@ class ExchangeTDX(Exchange):
         else:
             market = None
 
-        if market == 2:
-            _type = "stock_cn"
+        if market == 2 and code[-6:].startswith("899"):
+            _type = "index_cn"
         else:
             all_stocks = self.all_stocks()
             stock = [_s for _s in all_stocks if _s["code"] == code]
@@ -190,11 +203,11 @@ class ExchangeTDX(Exchange):
         """
         if args is None:
             args = {}
-        if "fq" not in args.keys():
+        if "fq" not in args:
             args["fq"] = "qfq"
-        if "use_cache" not in args.keys():
+        if "use_cache" not in args:
             args["use_cache"] = True
-        if "pages" not in args.keys():
+        if "pages" not in args:
             args["pages"] = 8
         else:
             args["pages"] = int(args["pages"])
@@ -202,8 +215,8 @@ class ExchangeTDX(Exchange):
         frequency_map = {
             "y": 11,
             "m": 6,
-            "w": 9,
-            "d": 9,
+            "w": 4,
+            "d": 4,
             "120m": 3,
             "60m": 3,
             "30m": 2,
@@ -222,29 +235,28 @@ class ExchangeTDX(Exchange):
             return None
 
         try:
-            client = TdxHq_API(raise_exception=True, auto_retry=True)
-            with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-                if "index" in _type:
-                    get_bars = client.get_index_bars
-                else:
-                    get_bars = client.get_security_bars
+            with nullcontext(self.mac_client) as client:
+
+                def get_bars(start, count):
+                    data = client.get_stock_kline(
+                        market,
+                        tdx_code,
+                        frequency_map[frequency],
+                        start,
+                        count,
+                    )
+                    if "index" not in _type and not data.empty:
+                        data.loc[:, "vol"] = data["vol"] / 100
+                    return data
 
                 ks: pd.DataFrame = self.fdb.get_tdx_klines(
-                    Market.A.value, code, frequency
+                    Market.A.value, f"easy_tdx_v2_{code}", frequency
                 )
                 if ks is None or len(ks) == 0:
                     # 获取 8*700 = 5600 条数据
                     ks = pd.concat(
                         [
-                            client.to_df(
-                                get_bars(
-                                    frequency_map[frequency],
-                                    market,
-                                    tdx_code,
-                                    (i - 1) * 700,
-                                    700,
-                                )
-                            )
+                            get_bars((i - 1) * 700, 700)
                             for i in range(1, args["pages"] + 1)
                         ],
                         axis=0,
@@ -257,15 +269,7 @@ class ExchangeTDX(Exchange):
                 else:
                     for i in range(1, args["pages"] + 1):
                         # print(f'{code} 使用缓存，更新获取第 {i} 页')
-                        _ks = client.to_df(
-                            get_bars(
-                                frequency_map[frequency],
-                                market,
-                                tdx_code,
-                                (i - 1) * 700,
-                                700,
-                            )
-                        )
+                        _ks = get_bars((i - 1) * 700, 700)
                         if len(_ks) == 0:
                             break
                         _ks.loc[:, "date"] = pd.to_datetime(_ks["datetime"])
@@ -289,7 +293,9 @@ class ExchangeTDX(Exchange):
             # 删除重复数据
             ks = ks.drop_duplicates(["date"], keep="last").sort_values("date")
 
-            self.fdb.save_tdx_klines(Market.A.value, code, frequency, ks)
+            self.fdb.save_tdx_klines(
+                Market.A.value, f"easy_tdx_v2_{code}", frequency, ks
+            )
 
             ks.loc[:, "code"] = code
             ks.loc[:, "volume"] = ks["vol"]
@@ -318,7 +324,7 @@ class ExchangeTDX(Exchange):
         except TdxConnectionError:
             print("连接失败，重新选择最优服务器")
             self.reset_tdx_ip()
-        except TdxFunctionCallError:
+        except (TdxDecodeError, TdxCommandError):
             print("函数调用失败")
             self.reset_tdx_ip()
         except Exception as e:  # noqa: BLE001
@@ -328,22 +334,6 @@ class ExchangeTDX(Exchange):
             pass
             # print(f'请求行情用时：{time.time() - _s_time}')
         return None
-
-    @staticmethod
-    def get_monday(date):
-        """
-        获取给定日期当周的周日
-        """
-        weekday = date.weekday()
-        if weekday == 0:
-            return date
-        elif 0 < weekday < 5:
-            days_to_mon = weekday
-        elif weekday == 5:
-            days_to_mon = 5
-        else:
-            days_to_mon = 6
-        return date - datetime.timedelta(days=days_to_mon)
 
     def stock_info(self, code: str) -> dict | None:
         """
@@ -360,14 +350,11 @@ class ExchangeTDX(Exchange):
         if len(codes) == 0:
             return ticks
         query_stocks = []
-        stock_types = {}
         for _c in codes:
             _m, _c, _t = self.to_tdx_code(_c)
             if _m is not None:
                 query_stocks.append((_m, _c))
-                stock_types[_c] = _t
-        client = TdxHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+        with nullcontext(self.mac_client) as client:
             # 获取总数据量
             total_quotes = len(query_stocks)
             # 分批次获取数据
@@ -377,21 +364,14 @@ class ExchangeTDX(Exchange):
             for i in range(0, total_quotes, batch_size):
                 batch_stocks = query_stocks[i : i + batch_size]
                 try:
-                    batch_quotes = client.get_security_quotes(batch_stocks)
-                except Exception as e:
+                    batch_quotes = client.get_stock_quotes(
+                        batch_stocks, fields=QUOTE_FIELDS
+                    )
+                except Exception as e:  # noqa: BLE001
                     error_codes += batch_stocks
                     print(f"获取数据失败: {e}")
                     continue
-                quotes += batch_quotes
-            # ('market', 0), ('code', '000001'), ('active1', 4390), ('price', 14.29), ('last_close', 14.24), ('open', 14.35),
-            # ('high', 14.37), ('low', 14.14), ('servertime', '14:59:55.939'), ('reversed_bytes0', 14998872),
-            # ('reversed_bytes1', -1429), ('vol', 690954), ('cur_vol', 11982), ('amount', 985552128.0), ('s_vol', 339925),
-            # ('b_vol', 351029), ('reversed_bytes2', -1), ('reversed_bytes3', 45188), ('bid1', 14.28), ('ask1', 14.29),
-            # ('bid_vol1', 2617), ('ask_vol1', 2391), ('bid2', 14.27), ('ask2', 14.3), ('bid_vol2', 1853),
-            # ('ask_vol2', 4075), ('bid3', 14.26), ('ask3', 14.31), ('bid_vol3', 2164), ('ask_vol3', 3421), ('bid4', 14.25),
-            # ('ask4', 14.32), ('bid_vol4', 2512), ('ask_vol4', 8679), ('bid5', 14.24), ('ask5', 14.33), ('bid_vol5', 889),
-            # ('ask_vol5', 5191), ('reversed_bytes4', (2518,)), ('reversed_bytes5', 0), ('reversed_bytes6', 0),
-            # ('reversed_bytes7', 0), ('reversed_bytes8', 0), ('reversed_bytes9', 0.0), ('active2', 4390)])
+                quotes.extend(batch_quotes.to_dict("records"))
             for _q in quotes:
                 if _q["code"] == "999999":
                     _code = "SH.000001"
@@ -409,29 +389,20 @@ class ExchangeTDX(Exchange):
                     if len(_code) == 0:
                         continue
                     _code = _code[0]
-                # 如果 stock_type == etf_cn , 则价格需要 / 10
-                if stock_types[_q["code"]] == "etf_cn":
-                    _q["price"] /= 10
-                    _q["bid1"] /= 10
-                    _q["ask1"] /= 10
-                    _q["low"] /= 10
-                    _q["high"] /= 10
-                    _q["open"] /= 10
-                    _q["last_close"] /= 10
                 ticks[_code] = Tick(
                     code=_code,
-                    last=_q["price"],
-                    buy1=_q["bid1"],
-                    sell1=_q["ask1"],
+                    last=_q["close"],
+                    buy1=_q["bid_price"],
+                    sell1=_q["ask_price"],
                     low=_q["low"],
                     high=_q["high"],
                     volume=_q["vol"],
                     open=_q["open"],
                     rate=(
                         round(
-                            (_q["price"] - _q["last_close"]) / _q["last_close"] * 100, 2
+                            (_q["close"] - _q["pre_close"]) / _q["pre_close"] * 100, 2
                         )
-                        if _q["price"] != 0
+                        if _q["close"] != 0
                         else 0
                     ),
                 )
@@ -452,9 +423,7 @@ class ExchangeTDX(Exchange):
             return True
         if hour in [10, 13, 14]:
             return True
-        if hour == 11 and minute < 30:
-            return True
-        return False
+        return bool(hour == 11 and minute < 30)
 
     @staticmethod
     def for_sz(code):
@@ -576,13 +545,13 @@ class ExchangeTDX(Exchange):
         return stocks
 
     def balance(self):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def positions(self, code: str = ""):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def order(self, code: str, o_type: str, amount: float, args=None):
-        raise Exception("交易所不支持")
+        raise Exception("交易所不支持")  # noqa: TRY002
 
     def xdxr(self, market: int, project_code: str, code: str):
         """
@@ -600,17 +569,9 @@ class ExchangeTDX(Exchange):
         ):
             need_update = True
         if need_update:
-            client = TdxHq_API(raise_exception=True, auto_retry=True)
-            with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-                data = client.to_df(client.get_xdxr_info(market, code))
+            with nullcontext(self.tdx_client) as client:
+                data = client.get_xdxr_info(market, code)
             if len(data) > 0:
-                data.loc[:, "date"] = (
-                    data["year"].map(str)
-                    + "-"
-                    + data["month"].map(str)
-                    + "-"
-                    + data["day"].map(str)
-                )
                 data["date"] = pd.to_datetime(data["date"])
             try:
                 data.to_pickle(str(xdxr_file))
@@ -763,8 +724,8 @@ class ExchangeTDX(Exchange):
 
 if __name__ == "__main__":
     ex = ExchangeTDX()
-    # all_stocks = ex.all_stocks()
-    # print(len(all_stocks))
+    all_stocks = ex.all_stocks()
+    print(len(all_stocks))
 
     # etf_codes = [_s["code"] for _s in all_stocks if _s["type"] == "etf_cn"]
 
@@ -778,6 +739,9 @@ if __name__ == "__main__":
     #
     klines = ex.klines("SH.561330", "1m")
     print(klines.tail(20))
+
+    ticks = ex.ticks(["SH.561330"])
+    print(ticks)
 
     # stock = ex.stock_info("SH.512800")
     # print(stock)

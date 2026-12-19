@@ -45,7 +45,7 @@
 * 交易：不支持
 * 文件：`src/chanlun/exchange/exchange_tdx.py`
 
-基于 pytdx 包获取 通达信 行情数据，优点是快速的实时数据，缺点是获取历史行情数据比较困难，自己计算的复权数据，与平台会有差异。
+基于 easy_tdx 包获取 通达信 行情数据，优点是快速的实时数据，缺点是获取历史行情数据比较困难，自己计算的复权数据，与平台会有差异。
 
 ### ExchangeQMT
 
@@ -70,7 +70,7 @@
 * 交易：不支持
 * 文件：`src/chanlun/exchange/exchange_tdx_futures.py`
 
-基于 pytdx 包获取 通达信 国内期货行情数据，实时数据
+基于 easy_tdx 包获取 通达信 国内期货行情数据，实时数据
 
 
 ### ExchangeTDXNYFutures
@@ -80,7 +80,7 @@
 * 交易：不支持
 * 文件：`src/chanlun/exchange/exchange_tdx_ny_futures.py`
 
-基于 pytdx 包获取 通达信 纽约期货行情数据，10分钟延迟数据
+基于 easy_tdx 包获取 通达信 纽约期货行情数据，10分钟延迟数据
 
 
 ### ExchangeTDXHK
@@ -90,7 +90,7 @@
 * 交易：不支持
 * 文件：`src/chanlun/exchange/exchange_tdx_hk.py`
 
-基于 pytdx 包获取 通达信 港股行情数据，有 15 分钟延迟。
+基于 easy_tdx 包获取 通达信 港股行情数据，有 15 分钟延迟。
 
 ### ExchangeTDXUS
 
@@ -99,7 +99,7 @@
 * 交易：不支持
 * 文件：`src/chanlun/exchange/exchange_tdx_us.py`
 
-基于 pytdx 包获取 通达信 美股行情数据，有 15 分钟延迟。
+基于 easy_tdx 包获取 通达信 美股行情数据，有 15 分钟延迟。
 
 ### ExchangeTDXFX
 
@@ -108,7 +108,7 @@
 * 交易：不支持
 * 文件：`src/chanlun/exchange/exchange_tdx_fx.py`
 
-基于 pytdx 包获取 通达信 外汇行情数据
+基于 easy_tdx 包获取 通达信 外汇行情数据
 
 
 ### ExchangeFutu

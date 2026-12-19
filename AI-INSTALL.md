@@ -11,7 +11,7 @@
 
 - 这是一个 Python + Flask/Tornado 的本地 Web 应用，**没有 Docker 方案**，需要裸机安装。
 - 全流程只有 **1 件 AI 无法独立完成的事：授权文件 `pyarmor.rkey`**（见 §2.3）。它必须先由人类提供，否则服务一定启动失败。
-- 依赖必须用 **uv + `pyproject.toml`** 安装。**不要**执行 `pip install -r requirements.txt`，也不要按旧文档用 conda 手工装依赖（ta-lib、pytdx 是平台相关本地 wheel，手工装极易失败）。
+- 依赖必须用 **uv + `pyproject.toml`** 安装。**不要**执行 `pip install -r requirements.txt`，也不要按旧文档用 conda 手工装依赖（ta-lib 是平台相关本地 wheel，手工装极易失败）。
 - 默认使用 **SQLite**，不需要 MySQL / Redis / Node.js / Docker；这些只在用户明确要求时才配置。
 - Web 服务默认端口 **9900**（代码写死），默认只监听配置里的 `WEB_HOST`。
 
@@ -181,15 +181,15 @@ uv sync
 
 ```powershell
 # Windows 依赖自检
-.\script\bin\uv.exe run python -c "import talib, pytdx, pandas, flask, tornado; print('deps ok')"
+.\script\bin\uv.exe run python -c "import talib, easy_tdx, pandas, flask, tornado; print('deps ok')"
 ```
 
 ```bash
 # macOS / Linux 依赖自检
-uv run python -c "import talib, pytdx, pandas, flask, tornado; print('deps ok')"
+uv run python -c "import talib, easy_tdx, pandas, flask, tornado; print('deps ok')"
 ```
 
-预期输出 `deps ok`（后面若出现 `Uninstalled/Installed 1 package` 的 pytdx 提示，属正常现象，可忽略）。
+预期输出 `deps ok`。
 
 ### 3.3 生成并最小化配置（Gate 3）
 
@@ -467,7 +467,6 @@ curl -s -b   /tmp/cl.cookies http://127.0.0.1:9900/ | grep -o '<title>[^<]*</tit
 | `sqlite3.OperationalError: no such column: cl_alert_task.check_bi_status` | 机器上有旧版本遗留的 SQLite 库，schema 过旧 | 停服务 → 备份后删除 `~/.chanlun_pro/db/chanlun_klines.sqlite` → 重启重建；或改用 MySQL |
 | 启动后立即退出并打印 `出现异常，按回车键退出` | 真正原因在同一条 traceback 上方 | 读完整报错，对照本表 |
 | 启动日志大量 `BAD RESPONSE x.x.x.x` | 通达信服务器探测失败 | 正常现象，等待即可；若全部 BAD 且行情打不开，检查防火墙/网络 |
-| `uv run` 每次打印 `Uninstalled/Installed 1 package`（pytdx） | 本仓库 wheel 元数据特性 | 正常，忽略 |
 | 控制台中文乱码 | Windows 控制台编码 | 执行 `chcp 65001`，或直接看日志文件/浏览器页面，不影响运行 |
 | 页面 302 跳来跳去打不开 | 设置了 `LOGIN_PWD` 但未登录 | 访问 `/login` 输入密码 |
 | 自己写的 Python 脚本报 `No module named 'chanlun'` | 项目不是 pip 安装的包 | 脚本开头加 `sys.path.insert(0, '<项目根>/src')` |

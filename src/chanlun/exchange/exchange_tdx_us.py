@@ -1,11 +1,11 @@
 import datetime
 import traceback
+from contextlib import nullcontext
 
 import akshare as ak
 import pandas as pd
 import pytz
-from pytdx.errors import TdxConnectionError
-from pytdx.exhq import TdxExHq_API
+from easy_tdx.exceptions import TdxConnectionError
 from tenacity import retry, retry_if_result, stop_after_attempt, wait_random
 
 from chanlun import fun
@@ -15,6 +15,7 @@ from chanlun.db import db
 from chanlun.exchange.exchange import Exchange, Tick, convert_us_tdx_kline_frequency
 from chanlun.file_db import FileCacheDB
 from chanlun.tools import tdx_best_ip as best_ip
+from chanlun.tools.easy_tdx_client import EasyMacExClient, get_ex_quotes
 
 
 @fun.singleton
@@ -30,9 +31,11 @@ class ExchangeTDXUS(Exchange):
 
         try:
             # 选择最优的服务器，并保存到 cache 中
-            self.connect_info = db.cache_get("tdxex_connect_ip")
+            self.connect_info = db.cache_get("easy_tdxex_connect_ip")
             if self.connect_info is None:
                 self.connect_info = self.reset_tdx_ip()
+            else:
+                self._connect_client()
                 # print(f"最优服务器：{self.connect_info}")
         except Exception:  # noqa: BLE001
             print(traceback.format_exc())
@@ -50,9 +53,19 @@ class ExchangeTDXUS(Exchange):
         """
         connect_info = best_ip.select_best_ip("future")
         connect_info = {"ip": connect_info["ip"], "port": int(connect_info["port"])}
-        db.cache_set("tdxex_connect_ip", connect_info)
+        db.cache_set("easy_tdxex_connect_ip", connect_info)
         self.connect_info = connect_info
+        self._connect_client()
         return connect_info
+
+    def _connect_client(self):
+        client = getattr(self, "client", None)
+        if client is not None:
+            client.close()
+        self.client = EasyMacExClient(
+            self.connect_info["ip"], self.connect_info["port"]
+        )
+        self.client.connect()
 
     def default_code(self):
         return "AAPL"
@@ -79,15 +92,14 @@ class ExchangeTDXUS(Exchange):
         """
         if len(self.g_all_stocks) > 0:
             return self.g_all_stocks
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
+        client = self.client
         __all_stocks = []
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
-            start_i = 0
-            count = 1000
+        with nullcontext(self.client) as client:
+            start = 0
             while True:
-                instruments = client.get_instrument_info(start_i, count)
-                for _i in instruments:
-                    if _i["category"] == 13 and _i["market"] == 74:
+                instruments = client.goods_list(74, start=start, count=1000)
+                for _i in instruments.to_dict("records"):
+                    if _i["category"] == 13:
                         if "+" in _i["code"] or "=" in _i["code"] or "-" in _i["code"]:
                             continue
                         __all_stocks.append(
@@ -96,8 +108,8 @@ class ExchangeTDXUS(Exchange):
                                 "name": _i["name"],
                             }
                         )
-                start_i += count
-                if len(instruments) < count:
+                start += len(instruments)
+                if len(instruments) < 1000:
                     break
 
         self.g_all_stocks = __all_stocks
@@ -140,8 +152,8 @@ class ExchangeTDXUS(Exchange):
             "y": 11,
             "q": 10,
             "m": 6,
-            "w": 9,
-            "d": 9,
+            "w": 4,
+            "d": 4,
             "60m": 3,
             "30m": 2,
             "15m": 1,
@@ -157,23 +169,21 @@ class ExchangeTDXUS(Exchange):
 
         # _time_s = time.time()
         try:
-            client = TdxExHq_API(raise_exception=True, auto_retry=True)
-            with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+            client = self.client
+            with nullcontext(self.client) as client:
                 klines_df: pd.DataFrame = self.fdb.get_tdx_klines(
-                    Market.US.value, code, frequency
+                    Market.US.value, f"easy_tdx_v2_{code}", frequency
                 )
                 if klines_df is None:
                     # 获取 8*700 = 5600 条数据
                     klines_df = pd.concat(
                         [
-                            client.to_df(
-                                client.get_instrument_bars(
-                                    frequency_map[frequency],
-                                    market,
-                                    tdx_code,
-                                    (i - 1) * 700,
-                                    700,
-                                )
+                            client.goods_kline(
+                                market,
+                                tdx_code,
+                                frequency_map[frequency],
+                                (i - 1) * 700,
+                                700,
                             )
                             for i in range(1, args["pages"] + 1)
                         ],
@@ -185,14 +195,12 @@ class ExchangeTDXUS(Exchange):
                 else:
                     for i in range(1, args["pages"] + 1):
                         # print(f'{code} 使用缓存，更新获取第 {i} 页')
-                        _ks = client.to_df(
-                            client.get_instrument_bars(
-                                frequency_map[frequency],
-                                market,
-                                tdx_code,
-                                (i - 1) * 700,
-                                700,
-                            )
+                        _ks = client.goods_kline(
+                            market,
+                            tdx_code,
+                            frequency_map[frequency],
+                            (i - 1) * 700,
+                            700,
                         )
                         _ks.loc[:, "date"] = pd.to_datetime(_ks["datetime"])
                         _ks.sort_values("date", inplace=True)
@@ -208,7 +216,9 @@ class ExchangeTDXUS(Exchange):
             klines_df = klines_df.drop_duplicates(["date"], keep="last").sort_values(
                 "date"
             )
-            self.fdb.save_tdx_klines(Market.US.value, code, frequency, klines_df)
+            self.fdb.save_tdx_klines(
+                Market.US.value, f"easy_tdx_v2_{code}", frequency, klines_df
+            )
 
             klines_df.loc[:, "date"] = klines_df["date"].apply(self._convert_dt)
             klines_df = klines_df.sort_values("date")
@@ -262,21 +272,13 @@ class ExchangeTDXUS(Exchange):
 
     def ticks(self, codes: list[str]) -> dict[str, Tick]:
         ticks = {}
-        client = TdxExHq_API(raise_exception=True, auto_retry=True)
-        with client.connect(self.connect_info["ip"], self.connect_info["port"]):
+        client = self.client
+        with nullcontext(self.client) as client:
             for _code in codes:
                 _market, _tdx_code = self.to_tdx_code(_code)
                 if _market is None:
                     continue
-                _quote = client.get_instrument_quote(_market, _tdx_code)
-                # OrderedDict(
-                #     [('market', 1), ('code', '00700'), ('pre_close', 362.8000183105469), ('open', 372.20001220703125),
-                #      ('high', 374.8000183105469), ('low', 364.4000244140625), ('price', 367.6000061035156),
-                #      ('kaicang', 0), ('zongliang', 17784504), ('xianliang', 1189500), ('neipan', 8892299),
-                #      ('waipan', 8892205), ('chicang', 0), ('bid1', 0.0), ('bid2', 0.0), ('bid3', 0.0), ('bid4', 0.0),
-                #      ('bid5', 0.0), ('bid_vol1', 0), ('bid_vol2', 0), ('bid_vol3', 0), ('bid_vol4', 0), ('bid_vol5', 0),
-                #      ('ask1', 0.0), ('ask2', 0.0), ('ask3', 0.0), ('ask4', 0.0), ('ask5', 0.0), ('ask_vol1', 0),
-                #      ('ask_vol2', 0), ('ask_vol3', 0), ('ask_vol4', 0), ('ask_vol5', 0)])
+                _quote = get_ex_quotes(client, [(_market, _tdx_code)])
                 if len(_quote) > 0:
                     _quote = _quote[0]
                     ticks[_code] = Tick(
@@ -322,7 +324,7 @@ class ExchangeTDXUS(Exchange):
             if xdxr_path.is_dir() is False:
                 xdxr_path.mkdir()
             xdxr_file = xdxr_path / f"us_qfq_factor_{code}.csv"
-            now_day = fun.datetime_to_str(datetime.datetime.now(), "%Y-%m-%d")  # noqa: DTZ005
+            now_day = fun.datetime_to_str(datetime.datetime.now(), "%Y-%m-%d")
             if (
                 xdxr_file.is_file() is False
                 or fun.timeint_to_str(int(xdxr_file.stat().st_mtime), "%Y-%m-%d")
@@ -407,10 +409,10 @@ if __name__ == "__main__":
     # print(stocks)
     #
     #
-    # klines = ex.klines(ex.default_code(), "d")
-    # print(klines)
+    klines = ex.klines(ex.default_code(), "5m")
+    print(klines)
     # klines = ex.klines("TSLA", "w")
     # print(klines.tail(20))
 
-    # ticks = ex.ticks([ex.default_code()])
-    # print(ticks)
+    ticks = ex.ticks([ex.default_code()])
+    print(ticks)

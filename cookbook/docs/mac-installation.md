@@ -50,9 +50,7 @@ uv run web/chanlun_chart/app.py
 
 ### 方式二：Conda 手动安装
 
-> ### pytdx 必须使用项目目录 package 下提供的包进行安装
-> ### pytdx 必须使用项目目录 package 下提供的包进行安装
-> ### pytdx 必须使用项目目录 package 下提供的包进行安装
+> ### 行情接口已切换为 easy_tdx，手动安装时需一并安装其 wheel 包
 
 #### 1. 克隆项目到本地
 
@@ -76,9 +74,9 @@ uv run web/chanlun_chart/app.py
          pip3 config set global.index-url https://mirrors.aliyun.com/pypi/simple/
          pip3 install -r requirements.txt
              
-         # 安装 pytdx 包
+         # 安装 easy_tdx 包
          pip3 install wheel
-         pip3 install package/pytdx-1.72r2-py3-none-any.whl
+         pip3 install package/easy_tdx-1.4.3-py3-none-any.whl
 
 ### 3. 设置 `PYTHONPATH` 环境变量
 

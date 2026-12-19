@@ -4,6 +4,8 @@ import time
 import webbrowser
 
 import akshare as ak
+from easy_tdx import MacClient
+from easy_tdx.mac.enums import BoardType, SortType
 from tqdm.auto import tqdm
 
 from chanlun import config, fun
@@ -40,8 +42,43 @@ class StocksBKGN:
             self.logger.info("开始加载通达信板块数据")
             return self.reload_tdx_bkgn()
         else:
-            self.logger.info("开始加载东方财富板块数据")
-            return self.reload_dfcf_bkgn()
+            self.logger.info("开始通过 easy_tdx 在线加载板块数据")
+            return self.reload_easy_tdx_bkgn()
+
+    def reload_easy_tdx_bkgn(self):
+        error_msgs = []
+        with MacClient.from_best_host() as client:
+            board_groups = (
+                (BoardType.HY2, "hys", "hy_codes"),
+                (BoardType.GN, "gns", "gn_codes"),
+            )
+            bkgn_data = {"hys": [], "gns": [], "hy_codes": {}, "gn_codes": {}}
+            for board_type, names_key, codes_key in board_groups:
+                boards = client.get_board_list(board_type)
+                for board in tqdm(boards.to_dict("records")):
+                    board_code = str(board["code"])
+                    board_name = board["name"]
+                    bkgn_data[names_key].append(board_name)
+                    try:
+                        members = client.get_board_members(
+                            board_code, sort_type=SortType.CHANGE_PCT
+                        )
+                        bkgn_data[codes_key][board_name] = list(
+                            dict.fromkeys(members["code"].tolist())
+                        )
+                        self.logger.info(f"{board_name} 成分股数量：{len(members)}")
+                    except Exception as e:  # noqa: BLE001
+                        bkgn_data[codes_key][board_name] = []
+                        msg = f"{board_name} 获取成分股异常：{e}"
+                        error_msgs.append(msg)
+                        self.logger.error(msg)
+
+        with open(self.file_name, "w", encoding="utf-8") as fp:
+            json.dump(bkgn_data, fp)
+        self.cache_file_bk = None
+        if error_msgs:
+            self.logger.error(f"错误信息：{error_msgs}")
+        return True
 
     def reload_dfcf_bkgn(self):
         """

@@ -718,12 +718,11 @@ def xg_single_cmcm(
     作者：WX
     """
     opt_type = opt_type or ["long"]
-    cd = mk_datas.get_cl_data(code, mk_datas.frequencys[0])
-    src_klines = cd.get_src_klines()
-    if len(src_klines) < 16:
+    klines = mk_datas.klines(code, mk_datas.frequencys[0])
+    if len(klines) < 16:
         return None
 
-    a, gl = cal_cmcm(src_klines)
+    a, gl = cal_cmcm(klines)
     if not np.all(np.isfinite([a[-2], a[-1], gl[-2], gl[-1]])):
         return None
 
@@ -750,7 +749,7 @@ def xg_single_cmcm(
     return {
         "code": code,
         "msg": (
-            f"{cd.get_frequency()} 超买超卖{'/'.join(signals)}："
+            f"超买超卖{'/'.join(signals)}："
             f"A {a[-2]:.2f} -> {a[-1]:.2f}，"
             f"GL {gl[-2]:.2f} -> {gl[-1]:.2f}"
         ),
