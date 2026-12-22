@@ -190,7 +190,9 @@ class ExchangeTDXUS(Exchange):
                         axis=0,
                         sort=False,
                     )
-                    klines_df.loc[:, "date"] = pd.to_datetime(klines_df["datetime"])
+                    klines_df.loc[:, "date"] = pd.to_datetime(
+                        klines_df["datetime"], format="mixed"
+                    )
                     klines_df.sort_values("date", inplace=True)
                 else:
                     for i in range(1, args["pages"] + 1):
@@ -202,7 +204,9 @@ class ExchangeTDXUS(Exchange):
                             (i - 1) * 700,
                             700,
                         )
-                        _ks.loc[:, "date"] = pd.to_datetime(_ks["datetime"])
+                        _ks.loc[:, "date"] = pd.to_datetime(
+                            _ks["datetime"], format="mixed"
+                        )
                         _ks.sort_values("date", inplace=True)
                         new_start_dt = _ks.iloc[0]["date"]
                         old_end_dt = klines_df.iloc[-1]["date"]
@@ -211,7 +215,7 @@ class ExchangeTDXUS(Exchange):
                         if old_end_dt >= new_start_dt:
                             break
 
-            klines_df["date"] = pd.to_datetime(klines_df["datetime"])
+            klines_df["date"] = pd.to_datetime(klines_df["datetime"], format="mixed")
             # 删除重复数据
             klines_df = klines_df.drop_duplicates(["date"], keep="last").sort_values(
                 "date"
@@ -382,8 +386,8 @@ class ExchangeTDXUS(Exchange):
 
 if __name__ == "__main__":
     ex = ExchangeTDXUS()
-    stocks = ex.all_stocks()
-    print(len(stocks))
+    # stocks = ex.all_stocks()
+    # print(len(stocks))
     # not_stocks = []
     # for s in stocks:
     #     if "做多" in s["name"]:
@@ -409,7 +413,7 @@ if __name__ == "__main__":
     # print(stocks)
     #
     #
-    klines = ex.klines(ex.default_code(), "5m")
+    klines = ex.klines("PDD", "d")
     print(klines)
     # klines = ex.klines("TSLA", "w")
     # print(klines.tail(20))
