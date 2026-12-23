@@ -413,7 +413,7 @@ if __name__ == "__main__":
     # print(stocks)
     #
     #
-    klines = ex.klines("PDD", "d")
+    klines = ex.klines("AAPL", "5m")
     print(klines)
     # klines = ex.klines("TSLA", "w")
     # print(klines.tail(20))
