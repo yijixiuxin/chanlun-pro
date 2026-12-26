@@ -89,25 +89,27 @@ class ExchangeBinance(Exchange):
 
     def all_stocks(self):
         """
-        返回所有交易对儿
+        返回所有 USDT 永续合约交易对
+        （同一 code 若同时存在永续与季度交割合约，只保留永续，避免 BTC/USDT 等重复）
         """
         if len(self.g_all_stocks) > 0:
             return self.g_all_stocks
 
         markets = self.exchange.load_markets(reload=True)
-        __all_stocks = []
+        __all_stocks = {}
         for _, s in markets.items():
             if s["active"] and s["quote"] == "USDT":
-                __all_stocks.append(
-                    {
-                        "code": s["base"] + "/" + s["quote"],
-                        "name": s["base"] + "/" + s["quote"],
-                        "precision": fun.reverse_decimal_to_power_of_ten(
-                            s["precision"]["price"]
-                        ),
-                    }
-                )
-        self.g_all_stocks = __all_stocks
+                code = s["base"] + "/" + s["quote"]
+                if code in __all_stocks and not s["swap"]:
+                    continue
+                __all_stocks[code] = {
+                    "code": code,
+                    "name": code,
+                    "precision": fun.reverse_decimal_to_power_of_ten(
+                        s["precision"]["price"]
+                    ),
+                }
+        self.g_all_stocks = list(__all_stocks.values())
         return self.g_all_stocks
 
     @retry(
@@ -703,9 +705,9 @@ class ExchangeBinance(Exchange):
 if __name__ == "__main__":
     ex = ExchangeBinance()
 
-    # stocks = ex.all_stocks()
-    # print(len(stocks))
-    # print(stocks[0])
+    stocks = ex.all_stocks()
+    print(len(stocks))
+    print(stocks[0])
 
     klines = ex.klines("BTC/USDT", "d")
     print(klines)

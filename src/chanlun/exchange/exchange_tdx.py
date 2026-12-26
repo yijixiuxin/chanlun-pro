@@ -734,7 +734,7 @@ if __name__ == "__main__":
     all_stocks = ex.all_stocks()
     print(len(all_stocks))
     for _s in all_stocks:
-        if _s["code"] == "SH.000001":
+        if "SH.88" in _s["code"]:
             print(_s)
 
     # etf_codes = [_s["code"] for _s in all_stocks if _s["type"] == "etf_cn"]
@@ -747,11 +747,11 @@ if __name__ == "__main__":
     # print("use time : ", time.time() - s_time)
     # 207735
     #
-    klines = ex.klines("SH.000001", "1m")
-    print(klines.tail(20))
+    # klines = ex.klines("SH.000001", "1m")
+    # print(klines.tail(20))
 
-    ticks = ex.ticks(["SH.000001"])
-    print(ticks)
+    # ticks = ex.ticks(["SH.000001"])
+    # print(ticks)
 
     # stock = ex.stock_info("SH.512800")
     # print(stock)

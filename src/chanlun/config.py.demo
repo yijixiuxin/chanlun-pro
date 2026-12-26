@@ -43,7 +43,7 @@ REDIS_PORT = 6379
 # 期货市场支持：tq / tdx_futures / db
 # 纽约期货市场支持：tdx_ny_futures / db
 # 外汇市场支持 tdx_fx / db
-# 数字货币（合约）支持： binance / zb / db
+# 数字货币（合约）支持： binance / binance_ws / zb / db
 # 数字货币（现货）支持：binance_spot / db
 # 美股市场支持： alpaca / polygon / ib / tdx_us / db
 EXCHANGE_A = "tdx"  # 沪深A股市场

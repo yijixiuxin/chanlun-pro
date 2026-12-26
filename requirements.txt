@@ -28,6 +28,8 @@ scipy
 
 futu-api
 ccxt
+# 19.x 与 polygon-api-client 的 certifi 版本约束冲突（19.x 要求 certifi>=2026.10.23）
+binance-sdk-derivatives-trading-usds-futures>=18.0.0,<19.0.0
 baostock
 polygon-api-client
 alpaca-py

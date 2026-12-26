@@ -357,7 +357,7 @@ if __name__ == "__main__":
     bkgn = StocksBKGN()
     # 重新更新并保存行业与板块信息
 
-    bkgn.reload_bkgn()
+    bkgn.reload_easy_tdx_bkgn()
 
     # 所有行业概念
     bkgn_infos = bkgn.file_bkgns()
@@ -367,22 +367,10 @@ if __name__ == "__main__":
     # for _gn in bkgn_infos["hys"]:
     #     print(f'"{_gn}",')
 
-    # # 同步所有行业指数到数据库
-    # from chanlun.exchange.exchange_db import ExchangeDB
-
-    # ex = ExchangeDB("a")
-    # for _hy in all_hy_names:
-    #     klines = bkgn.get_index_klines(_hy, "dfcf")
-    #     ex.insert_klines(klines.iloc[0]["code"], "d", klines)
-    #     print(f"Insert {_hy} success len : {len(klines)}")
-
-    # klines = bkgn.get_index_klines("文化传媒", "dfcf")
-    # print(klines)
-
     # print("行业")
     # print(all_hy_names)
-    # print("概念")
-    # print(all_gn_names)
+    print("概念")
+    print(bkgn_infos["gns"])
 
     # 获取代码的板块概念信息
     # code_bkgn = bkgn.get_code_bkgn("SH.600143")

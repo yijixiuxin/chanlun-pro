@@ -109,6 +109,10 @@ def get_exchange(market: Market) -> Exchange:
             from chanlun.exchange.exchange_binance import ExchangeBinance
 
             g_exchange_obj[market.value] = ExchangeBinance()
+        elif config.EXCHANGE_CURRENCY == "binance_ws":
+            from chanlun.exchange.exchange_binance_ws import ExchangeBinanceWS
+
+            g_exchange_obj[market.value] = ExchangeBinanceWS()
         elif config.EXCHANGE_CURRENCY == "db":
             from chanlun.exchange.exchange_db import ExchangeDB
 
