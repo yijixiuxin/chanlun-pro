@@ -989,6 +989,17 @@ def create_app(test_config=None):
     def get_zixuan_stocks(market, group_name):
         zx = ZiXuan(market)
         stock_list = zx.zx_stocks(group_name)
+        if market == Market.A.value:
+            # A 股个股补充所属行业与概念，供自选列表悬浮 Tips 展示；
+            # 指数、ETF 等非个股由 stock_owner_plate 返回空列表
+            ex = get_exchange(Market.A)
+            for stock in stock_list:
+                try:
+                    bkgn = ex.stock_owner_plate(stock["code"]) or {}
+                except Exception:
+                    bkgn = {}
+                stock["hy"] = [p["name"] for p in bkgn.get("HY", [])]
+                stock["gn"] = [p["name"] for p in bkgn.get("GN", [])]
         return {"code": 0, "msg": "", "count": len(stock_list), "data": stock_list}
 
     @app.route("/get_stock_zixuan/<market>/<code>")

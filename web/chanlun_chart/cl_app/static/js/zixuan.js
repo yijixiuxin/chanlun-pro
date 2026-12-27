@@ -2,6 +2,52 @@ var ZiXuan = (function () {
   var zx_group = "我的关注";
   // 添加自选下拉菜单的数据缓存，避免下拉菜单渲染时数据尚未返回导致显示“暂无数据”
   var zixuan_opts_data = [];
+  // 自选股票名称悬浮 Tips 的定时器与弹层索引
+  var stock_tips_timer = null;
+  var stock_tips_index = null;
+
+  var clear_stock_tips = function () {
+    if (stock_tips_timer !== null) {
+      clearTimeout(stock_tips_timer);
+      stock_tips_timer = null;
+    }
+    if (stock_tips_index !== null) {
+      layui.layer.close(stock_tips_index);
+      stock_tips_index = null;
+    }
+  };
+
+  // 生成自选股票 Tips 内容；没有行业、概念、备注时返回空字符串
+  var stock_tips_content = function (d) {
+    if (!d) {
+      return "";
+    }
+    var util = layui.util;
+    var html = "";
+    if (d.hy && d.hy.length > 0) {
+      html +=
+        "<div><b>行业：</b>" + util.escape(d.hy.join("、")) + "</div>";
+    }
+    if (d.gn && d.gn.length > 0) {
+      html +=
+        "<div><b>概念：</b>" + util.escape(d.gn.join("、")) + "</div>";
+    }
+    var memo = $.trim(d.memo || "");
+    if (memo !== "") {
+      html +=
+        "<div><b>备注：</b><span style='white-space:pre-wrap;word-break:break-all;'>" +
+        util.escape(memo) +
+        "</span></div>";
+    }
+    if (html === "") {
+      return "";
+    }
+    return (
+      "<div style='max-width:320px;line-height:1.8;text-align:left;'>" +
+      html +
+      "</div>"
+    );
+  };
 
   return {
     render_zixuan_opts: function () {
@@ -92,13 +138,14 @@ var ZiXuan = (function () {
     },
     render_zixuan_stocks: function () {
       // 自选列表渲染与操作
+      clear_stock_tips();
       layui.use(["table", "dropdown", "util", "layer"], function () {
         var laytpl = layui.laytpl;
         let table = layui.table;
         let dropdown = layui.dropdown;
         var layer = layui.layer;
         var code_show_tpl = laytpl(
-          "<div style='color:{{= d.color }}' class='layui-font-14 zx-stock-name' title='{{= d.name }}'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
+          "<div style='color:{{= d.color }}' class='layui-font-14 zx-stock-name'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
         );
         var rate_show_tpl = laytpl(
           "<div class='code_rate' data-code='{{= d.code }}'><div class='layui-font-14'>{{= d.rate }}%</div><div class='layui-font-12'>{{= d.price }}</div><div>"
@@ -147,6 +194,32 @@ var ZiXuan = (function () {
             ZiXuan.stocks_update_rate();
           },
         });
+        // A 股自选股票：鼠标停留在名称上 1 秒后，向左展示行业、概念、备注 Tips
+        $(document)
+          .off(".zxStockTips", ".zx-stock-name")
+          .on("mouseenter.zxStockTips", ".zx-stock-name", function () {
+            clear_stock_tips();
+            if (Utils.get_market() !== "a") {
+              return;
+            }
+            var elem = this;
+            var rows = table.cache["table_zixuan_list"] || [];
+            var stock = rows[$(elem).closest("tr").data("index")];
+            var tips_html = stock_tips_content(stock);
+            if (tips_html === "") {
+              return;
+            }
+            stock_tips_timer = setTimeout(function () {
+              stock_tips_timer = null;
+              stock_tips_index = layer.tips(tips_html, elem, {
+                tips: 4,
+                time: 0,
+              });
+            }, 1000);
+          })
+          .on("mouseleave.zxStockTips", ".zx-stock-name", function () {
+            clear_stock_tips();
+          });
         // 行单击事件( 双击事件为: rowDouble )
         table.on("row(table_zixuan_list)", function (obj) {
           const data = obj.data; // 获取当前行数据

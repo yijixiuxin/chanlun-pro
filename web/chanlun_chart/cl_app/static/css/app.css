@@ -48,7 +48,7 @@
   border: #5f5f5f 1px solid;
 }
 
-/* 自选股票名称过长时省略显示，鼠标悬浮通过 title 提示全名 */
+/* 自选股票名称过长时省略显示，行业/概念/备注通过悬浮 Tips 展示 */
 .zx-stock-name {
   overflow: hidden;
   text-overflow: ellipsis;
