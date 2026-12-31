@@ -694,12 +694,12 @@ class ExchangeTDX(Exchange):
         # 数据补全
         data = data.fillna(0)
 
-        # 计算前日收盘
+        # 计算前日收盘，easy_tdx 返回的 fenhong/peigu/songzhuangu 均为每股口径
         data["preclose"] = (
-            data["close"].shift(1) * 10
+            data["close"].shift(1)
             - data["fenhong"]
             + data["peigu"] * data["peigujia"]
-        ) / (10 + data["peigu"] + data["songzhuangu"])
+        ) / (1 + data["peigu"] + data["songzhuangu"])
 
         # 前复权
         if fq_type == "qfq":
@@ -720,7 +720,7 @@ class ExchangeTDX(Exchange):
             )
             # ohlc 数据进行复权计算
             for col in ["open", "high", "low", "close"]:
-                data[col] = round(data[col] / data["adj"], 3)
+                data[col] = round(data[col] * data["adj"], 3)
 
         # data['volume'] = data['volume'] / data['adj'] if 'volume' in data.columns else data['vol'] / data['adj']
 
