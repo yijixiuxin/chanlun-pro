@@ -146,6 +146,21 @@ class FileCacheDB:
             return False
         return True
 
+    def del_tdx_klines(self, market: str, code: str, frequency: str) -> bool:
+        """
+        删除指定标的/周期的通达信 K 线缓存文件（文件不存在时也返回 True）
+        """
+        file_pathname = (
+            self.klines_path / market / f"{code.replace('.', '_')}_{frequency}.csv"
+        )
+        try:
+            if file_pathname.is_file():
+                file_pathname.unlink()
+            return True
+        except OSError as e:
+            print(f"删除 K 线缓存失败 {file_pathname}：{e}")
+            return False
+
     def clear_tdx_old_klines(self, market):
         """
         删除15天前的k线数据，不活跃的，减少占用空间
