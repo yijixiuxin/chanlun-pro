@@ -55,3 +55,32 @@
   white-space: nowrap;
 }
 
+/* 自选列表数字货币合约类型标识 */
+.zx-stock-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.zx-stock-line .zx-stock-name {
+  min-width: 0;
+}
+.zx-contract-tag {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid;
+  border-radius: 2px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.zx-contract-tag-perpetual {
+  color: #1e9fff;
+  border-color: rgba(30, 159, 255, 0.45);
+  background-color: rgba(30, 159, 255, 0.12);
+}
+.zx-contract-tag-tradifi {
+  color: #d97706;
+  border-color: rgba(255, 184, 0, 0.55);
+  background-color: rgba(255, 184, 0, 0.15);
+}

@@ -401,6 +401,7 @@ class ExchangeBinanceWS(Exchange):
             {
                 "code": m["symbol"],
                 "name": m["symbol"],
+                "type": m["contractType"],
                 "precision": m["_price_precision"],
             }
             for m in markets.values()

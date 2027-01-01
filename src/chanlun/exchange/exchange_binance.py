@@ -105,6 +105,7 @@ class ExchangeBinance(Exchange):
                 __all_stocks[code] = {
                     "code": code,
                     "name": code,
+                    "type": s.get("info", {}).get("contractType"),
                     "precision": fun.reverse_decimal_to_power_of_ten(
                         s["precision"]["price"]
                     ),

@@ -1000,6 +1000,17 @@ def create_app(test_config=None):
                     bkgn = {}
                 stock["hy"] = [p["name"] for p in bkgn.get("HY", [])]
                 stock["gn"] = [p["name"] for p in bkgn.get("GN", [])]
+        elif market == Market.CURRENCY.value:
+            # 数字货币合约：补充合约类型，供自选列表区分
+            # PERPETUAL（常规币种永续）与 TRADIFI_PERPETUAL（股票/商品类永续）
+            ex = get_exchange(Market.CURRENCY)
+            try:
+                stock_types = {s["code"]: s.get("type") for s in ex.all_stocks()}
+            except Exception:
+                traceback.print_exc()
+                stock_types = {}
+            for stock in stock_list:
+                stock["type"] = stock_types.get(stock["code"])
         return {"code": 0, "msg": "", "count": len(stock_list), "data": stock_list}
 
     @app.route("/get_stock_zixuan/<market>/<code>")

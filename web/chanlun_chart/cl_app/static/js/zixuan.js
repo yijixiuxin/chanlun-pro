@@ -6,6 +6,36 @@ var ZiXuan = (function () {
   var stock_tips_timer = null;
   var stock_tips_index = null;
 
+  // 数字货币合约类型标识：PERPETUAL 常规币种永续，TRADIFI_PERPETUAL 股票/商品类永续
+  var contract_type_tags = {
+    PERPETUAL: {
+      text: "币种",
+      title: "常规币种永续（PERPETUAL）",
+      cls: "zx-contract-tag-perpetual",
+    },
+    TRADIFI_PERPETUAL: {
+      text: "股票/商品",
+      title: "股票/商品类永续（TRADIFI_PERPETUAL）",
+      cls: "zx-contract-tag-tradifi",
+    },
+  };
+  var contract_type_tag = function (type) {
+    var tag = contract_type_tags[type];
+    if (!tag) {
+      return "";
+    }
+    var util = layui.util;
+    return (
+      "<span class='zx-contract-tag " +
+      tag.cls +
+      "' title='" +
+      util.escape(tag.title) +
+      "'>" +
+      util.escape(tag.text) +
+      "</span>"
+    );
+  };
+
   var clear_stock_tips = function () {
     if (stock_tips_timer !== null) {
       clearTimeout(stock_tips_timer);
@@ -145,7 +175,7 @@ var ZiXuan = (function () {
         let dropdown = layui.dropdown;
         var layer = layui.layer;
         var code_show_tpl = laytpl(
-          "<div style='color:{{= d.color }}' class='layui-font-14 zx-stock-name'>{{= d.name }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
+          "<div class='zx-stock-line'><span style='color:{{= d.color }}' class='layui-font-14 zx-stock-name'>{{= d.name }}</span>{{- d.contract_tag }}</div><div class='layui-font-12 layui-font-gray'>{{= d.code }}</div>"
         );
         var rate_show_tpl = laytpl(
           "<div class='code_rate' data-code='{{= d.code }}'><div class='layui-font-14'>{{= d.rate }}%</div><div class='layui-font-12'>{{= d.price }}</div><div>"
@@ -172,6 +202,7 @@ var ZiXuan = (function () {
                     color: d.color,
                     name: d.name,
                     code: d.code,
+                    contract_tag: contract_type_tag(d.type),
                   });
                 },
               },
